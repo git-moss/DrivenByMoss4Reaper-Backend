@@ -250,6 +250,9 @@ void JvmManager::StartSignalWatchdog()
 		this->isSignalWatchdogRunning = false;
 		ReaDebug::Log("DrivenByMoss: Could not start the signal handler watchdog.\n");
 	}
+
+	if (this->isSignalWatchdogRunning)
+		ReaDebug::Log("DrivenByMoss: Signal handler watchdog started.\n");
 }
 
 
