@@ -8,6 +8,12 @@
 #include <memory>
 #include <vector>
 
+#ifndef _WIN32
+#include <atomic>
+#include <thread>
+#include <signal.h>
+#endif
+
 #include "CodeAnalysis.h"
 #include "WrapperJNI.h"
 
@@ -70,6 +76,14 @@ private:
 	HMODULE jvmLibHandle;
 #else
 	void* jvmLibHandle;
+
+	// The signal handlers installed by the JVM. They must stay active as long as the JVM is running
+	struct sigaction jvmSigBusAction {};
+	struct sigaction jvmSigSegvAction {};
+
+	std::thread signalWatchdog;
+	std::atomic<bool> isSignalWatchdogRunning{ false };
+	int numSignalHandlerLogs{ 0 };
 #endif
 
 	bool debug;
@@ -110,6 +124,12 @@ private:
 
 	void HandleException(JNIEnv& env, const char* message) const;
 	bool HasEnding(std::string const& fullString, std::string const& ending) const;
+
+#ifndef _WIN32
+	void StartSignalWatchdog();
+	void StopSignalWatchdog() noexcept;
+	void RestoreSignalHandler(int signalNumber, const struct sigaction& jvmAction) noexcept;
+#endif
 
 	JNIEnv* GetEnv();
 	void RetrieveMethods(JNIEnv& env);

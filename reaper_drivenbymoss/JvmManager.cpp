@@ -15,6 +15,8 @@
 #include <iostream>
 #include <fstream>
 #include <codecvt>
+#include <chrono>
+#include <cstring>
 
 #include "CodeAnalysis.h"
 #include "JvmManager.h"
@@ -23,6 +25,13 @@
 #include "StringUtils.h"
 
 #define CURRENT_JNI_VERSION  JNI_VERSION_21
+
+#ifndef _WIN32
+// The interval in which the signal handlers of the JVM are checked
+constexpr std::chrono::milliseconds SIGNAL_CHECK_INTERVAL{ 10 };
+// Prevents flooding the log if another module continuously installs its handler
+constexpr int MAX_SIGNAL_HANDLER_LOGS{ 20 };
+#endif
 
 
 /**
@@ -42,6 +51,11 @@ JvmManager::JvmManager(bool enableDebug) : jvmCmdOptions("-agentlib:jdwp=transpo
  */
 JvmManager::~JvmManager()
 {
+#ifndef _WIN32
+	// Must be stopped before the JVM library is released
+	this->StopSignalWatchdog();
+#endif
+
 	if (this->jvm != nullptr)
 	{
         ReaDebug::Log("DrivenByMoss: Shutting down JVM.\n");
@@ -195,8 +209,108 @@ void JvmManager::Create()
 		return;
 	}
 
+#ifndef _WIN32
+	this->StartSignalWatchdog();
+#endif
+
 	RetrieveMethods(*env);
 }
+
+
+#ifndef _WIN32
+/**
+ * Stores the signal handlers which were installed by the JVM and starts a thread which re-installs them if they get
+ * replaced. The JVM intentionally triggers SIGBUS/SIGSEGV (e.g. for safepoint polls and implicit null checks) and
+ * handles them itself. If another module in the Reaper process (e.g. the crash reporter of a plugin) replaces the
+ * handlers, the next of these signals terminates Reaper. Must be called directly after the JVM was created.
+ */
+void JvmManager::StartSignalWatchdog()
+{
+	if (sigaction(SIGBUS, nullptr, &this->jvmSigBusAction) != 0 || sigaction(SIGSEGV, nullptr, &this->jvmSigSegvAction) != 0)
+	{
+		ReaDebug::Log("DrivenByMoss: Could not read the signal handlers of the JVM.\n");
+		return;
+	}
+
+	this->isSignalWatchdogRunning = true;
+	try
+	{
+		this->signalWatchdog = std::thread([this]() noexcept
+			{
+				while (this->isSignalWatchdogRunning)
+				{
+					this->RestoreSignalHandler(SIGBUS, this->jvmSigBusAction);
+					this->RestoreSignalHandler(SIGSEGV, this->jvmSigSegvAction);
+					std::this_thread::sleep_for(SIGNAL_CHECK_INTERVAL);
+				}
+			});
+	}
+	catch (const std::exception&)
+	{
+		this->isSignalWatchdogRunning = false;
+		ReaDebug::Log("DrivenByMoss: Could not start the signal handler watchdog.\n");
+	}
+}
+
+
+/**
+ * Stops the signal handler watchdog and waits for its end.
+ */
+void JvmManager::StopSignalWatchdog() noexcept
+{
+	this->isSignalWatchdogRunning = false;
+	if (this->signalWatchdog.joinable())
+		this->signalWatchdog.join();
+}
+
+
+/**
+ * Re-installs the signal handler of the JVM if it was replaced. Logs the module which did replace it.
+ * Note: This is not called from the main thread, therefore only use ReaDebug::Log.
+ *
+ * @param signalNumber The number of the signal to check
+ * @param jvmAction    The signal handler of the JVM
+ */
+void JvmManager::RestoreSignalHandler(int signalNumber, const struct sigaction& jvmAction) noexcept
+{
+	struct sigaction current {};
+	if (sigaction(signalNumber, nullptr, &current) != 0 || current.sa_sigaction == jvmAction.sa_sigaction)
+		return;
+
+	// A handler which belongs to another JVM (e.g. started by a plugin) must not be removed: it needs its signals as well
+	// and forwards all signals, which it cannot handle, to the previously installed handler
+	Dl_info info{};
+	DISABLE_WARNING_REINTERPRET_CAST
+	const bool hasInfo = current.sa_handler != SIG_DFL && current.sa_handler != SIG_IGN && dladdr(reinterpret_cast<void*>(current.sa_sigaction), &info) != 0 && info.dli_fname != nullptr;
+	if (hasInfo && std::strstr(info.dli_fname, "libjvm") != nullptr)
+		return;
+
+	const bool isRestored = sigaction(signalNumber, &jvmAction, nullptr) == 0;
+
+	if (this->numSignalHandlerLogs >= MAX_SIGNAL_HANDLER_LOGS)
+		return;
+	this->numSignalHandlerLogs++;
+
+	try
+	{
+		std::string moduleName{ "unknown module" };
+		if (current.sa_handler == SIG_DFL)
+			moduleName = "default action";
+		else if (current.sa_handler == SIG_IGN)
+			moduleName = "ignore action";
+		else if (hasInfo)
+			moduleName = info.dli_fname;
+
+		std::ostringstream out;
+		out << "DrivenByMoss: JVM handler of signal " << signalNumber << " was replaced by: " << moduleName << (isRestored ? ". Restored.\n" : ". Could not be restored!\n");
+		ReaDebug::Log(out.str());
+	}
+	catch (...)
+	{
+		// Logging is optional
+	}
+}
+#endif
 
 
 /**
