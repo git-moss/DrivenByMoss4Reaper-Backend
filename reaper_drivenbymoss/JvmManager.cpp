@@ -427,6 +427,8 @@ void JvmManager::StartApp(JNIEnv& env)
 	jstring iniPath = env.NewStringUTF(GetResourcePath());
 	jstring appVersion = env.NewStringUTF(GetAppVersion());
 	env.CallStaticVoidMethod(this->controllerClass, this->methodIDStartup, iniPath, appVersion);
+	env.DeleteLocalRef(iniPath);
+	env.DeleteLocalRef(appVersion);
 	this->HandleException(env, "ERROR: Could not call startup.");
 }
 
@@ -526,6 +528,7 @@ void JvmManager::UpdateModel(const std::string& data)
 		return;
 	jstring dataUTF = env->NewStringUTF(data.c_str());
 	env->CallStaticVoidMethod(this->controllerClass, methodIDUpdateModel, dataUTF);
+	env->DeleteLocalRef(dataUTF);
 	this->HandleException(*env, "ERROR: Could not call updateModel.");
 }
 
@@ -554,16 +557,19 @@ std::string JvmManager::GetFormattedDocumentSettings()
 	if (env == nullptr || this->methodIDGetFormattedDocumentSettings == nullptr)
 		return "";
 	jstring jdata = (jstring)env->CallStaticObjectMethod(this->controllerClass, this->methodIDGetFormattedDocumentSettings);
+	this->HandleException(*env, "ERROR: Could not call getFormattedDocumentSettings.");
 	if (jdata == nullptr)
 		return "";
-	this->HandleException(*env, "ERROR: Could not call getFormattedDocumentSettings.");
 
+	std::string result{};
 	jboolean isCopy;
 	const char* data = env->GetStringUTFChars(jdata, &isCopy);
-	if (data == nullptr)
-		return "";
-	std::string result{ data };
-	env->ReleaseStringUTFChars(jdata, data);
+	if (data != nullptr)
+	{
+		result = data;
+		env->ReleaseStringUTFChars(jdata, data);
+	}
+	env->DeleteLocalRef(jdata);
 	return result;
 }
 
@@ -580,6 +586,7 @@ void JvmManager::SetFormattedDocumentSettings(const std::string& data)
 		return;
 	jstring dataUTF = env->NewStringUTF(data.c_str());
 	env->CallStaticVoidMethod(this->controllerClass, this->methodIDSetFormattedDocumentSettings, dataUTF);
+	env->DeleteLocalRef(dataUTF);
 	this->HandleException(*env, "ERROR: Could not call setFormattedDocumentSettings.");
 }
 
@@ -765,8 +772,11 @@ void JvmManager::AddToTreeMap(JNIEnv& env, jobject treeMap, jint key, const std:
 {
 	jobject keyObject = env.NewObject(this->integerClass, this->integerConstructor, key);
 	jstring valueObject = env.NewStringUTF(value.c_str());
-	env.CallObjectMethod(treeMap, this->treeMapPutMethod, keyObject, valueObject);
+	jobject previousObject = env.CallObjectMethod(treeMap, this->treeMapPutMethod, keyObject, valueObject);
 	this->HandleException(env, "ERROR: Could not add entry to TreeMap.");
+	env.DeleteLocalRef(previousObject);
+	env.DeleteLocalRef(valueObject);
+	env.DeleteLocalRef(keyObject);
 }
 
 
@@ -794,20 +804,54 @@ void JvmManager::HandleException(JNIEnv& env, const char* message) const
 	if (!env.ExceptionCheck())
 		return;
 	jthrowable ex = env.ExceptionOccurred();
+	// Must be cleared first, no other JNI methods are allowed to be called while an exception is pending
+	env.ExceptionClear();
 	ReaDebug dbg{};
 	dbg << message;
 	if (ex)
 	{
-		const jmethodID methodID = env.GetMethodID(env.FindClass("java/lang/Object"), "toString", "()Ljava/lang/String;");
+		jclass objectClass = env.FindClass("java/lang/Object");
+		const jmethodID methodID = env.GetMethodID(objectClass, "toString", "()Ljava/lang/String;");
 		// jstring is not a real subclass of jobject
 		DISABLE_WARNING_NO_STATIC_DOWNCAST
 		const jstring s = static_cast<jstring>(env.CallObjectMethod(ex, methodID));
-		jboolean isCopy;
-		const char* data = env.GetStringUTFChars(s, &isCopy);
-		if (data != nullptr)
-			dbg << "\n" << data;
-		env.ExceptionClear();
+		// toString might throw as well
+		if (env.ExceptionCheck())
+			env.ExceptionClear();
+		else if (s != nullptr)
+		{
+			jboolean isCopy;
+			const char* data = env.GetStringUTFChars(s, &isCopy);
+			if (data != nullptr)
+			{
+				dbg << "\n" << data;
+				env.ReleaseStringUTFChars(s, data);
+			}
+		}
+		env.DeleteLocalRef(s);
+		env.DeleteLocalRef(objectClass);
+		env.DeleteLocalRef(ex);
 	}
+}
+
+
+/**
+ * Lookup a class and create a global reference for it. Local references are only valid in the thread which created them.
+ *
+ * @param env The JNI environment
+ * @param name The full name of the class
+ * @return The global reference to the class or null if not found
+ */
+jclass JvmManager::FindGlobalClass(JNIEnv& env, const char* name) const
+{
+	jclass localClass = env.FindClass(name);
+	if (localClass == nullptr)
+		return nullptr;
+	// jclass is not a real subclass of jobject
+	DISABLE_WARNING_NO_STATIC_DOWNCAST
+	jclass globalClass = static_cast<jclass>(env.NewGlobalRef(localClass));
+	env.DeleteLocalRef(localClass);
+	return globalClass;
 }
 
 
@@ -821,7 +865,7 @@ void JvmManager::HandleException(JNIEnv& env, const char* message) const
  */
 void JvmManager::RetrieveMethods(JNIEnv& env)
 {
-	this->controllerClass = env.FindClass("de/mossgrabers/reaper/Controller");
+	this->controllerClass = this->FindGlobalClass(env, "de/mossgrabers/reaper/Controller");
 	if (this->controllerClass == nullptr)
 	{
 		ReaDebug() << "Controller.class could not be retrieved.";
@@ -881,14 +925,14 @@ void JvmManager::RetrieveMethods(JNIEnv& env)
 		return;
 
 	// Basic Java classes and their methods
-	this->treeMapClass = env.FindClass("java/util/TreeMap");
+	this->treeMapClass = this->FindGlobalClass(env, "java/util/TreeMap");
 	if (this->treeMapClass != nullptr)
 	{
 		this->treeMapConstructor = env.GetMethodID(treeMapClass, "<init>", "()V");
 		this->treeMapPutMethod = env.GetMethodID(treeMapClass, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
 	}
 
-	this->integerClass = env.FindClass("java/lang/Integer");
+	this->integerClass = this->FindGlobalClass(env, "java/lang/Integer");
 	if (this->integerClass != nullptr)
 		this->integerConstructor = env.GetMethodID(integerClass, "<init>", "(I)V");
 }

@@ -64,6 +64,11 @@ void Parameter::CollectData(std::ostringstream& ss, MediaTrack* track, const int
 
 	bool result = TrackFX_GetParamName(track, deviceIndex, paramIndex, nameBufPointer, LENGTH);
 	const std::string newName{ result ? nameBuf : "" };
+	// Is this a different parameter than on the last call, e.g. because another device was selected?
+	const bool parameterHasChanged = this->currentTrack != track || this->currentDeviceIndex != deviceIndex || this->currentParamIndex != paramIndex || this->name != newName;
+	this->currentTrack = track;
+	this->currentDeviceIndex = deviceIndex;
+	this->currentParamIndex = paramIndex;
 	this->name = Collectors::CollectStringValue(ss, this->addressName, this->name, newName, dump);
 
 	bool isToggle;
@@ -76,7 +81,7 @@ void Parameter::CollectData(std::ostringstream& ss, MediaTrack* track, const int
 	const bool valueHasChanged = !ReaperUtils::areEqual(this->value , paramValue);
 	this->value = Collectors::CollectDoubleValue(ss, this->addressValue, this->value, paramValue, dump);
 
-	if (dump || valueHasChanged)
+	if (dump || valueHasChanged || parameterHasChanged)
 	{
 		const double realValue = TrackFX_GetParam(track, deviceIndex, paramIndex, nullptr, nullptr);
 		DISABLE_WARNING_ARRAY_POINTER_DECAY
@@ -98,5 +103,5 @@ void Parameter::ClearData(std::ostringstream& ss, const bool& dump)
 	this->name = Collectors::CollectStringValue(ss, this->addressName, this->name, "", dump);
 	this->value = Collectors::CollectDoubleValue(ss, this->addressValue, this->value, 0.0, dump);
 	this->valueStr = Collectors::CollectStringValue(ss, this->addressValueStr, this->valueStr, "", dump);
-	this->addressNumberOfSteps = Collectors::CollectIntValue(ss, this->addressNumberOfSteps, this->numberOfSteps, -1, dump);
+	this->numberOfSteps = Collectors::CollectIntValue(ss, this->addressNumberOfSteps, this->numberOfSteps, -1, dump);
 }

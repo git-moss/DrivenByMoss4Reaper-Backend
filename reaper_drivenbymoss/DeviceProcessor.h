@@ -30,4 +30,17 @@ private:
 	void SetDeviceSelection(int position) noexcept;
 };
 
+
+/**
+ * Processes all commands related to the first instrument device of a track.
+ */
+class InstrumentDeviceProcessor : public DeviceProcessor
+{
+public:
+	InstrumentDeviceProcessor(Model& aModel) : DeviceProcessor(aModel) {};
+
+protected:
+	int GetDeviceSelection() noexcept override;
+};
+
 #endif /* _DBM_DEVICEPROCESSOR_H_ */

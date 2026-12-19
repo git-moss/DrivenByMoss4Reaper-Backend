@@ -4,6 +4,7 @@
 #ifndef _DBM_READEBUG_H_
 #define _DBM_READEBUG_H_
 
+#include <atomic>
 #include <chrono>
 #include <iostream>
 #include <sstream>
@@ -57,7 +58,7 @@ public:
 	void Measure() noexcept;
 
 private:
-	static Model* model;
+	static std::atomic<Model*> model;
 
 	std::ostringstream buffer;
 	std::chrono::time_point<std::chrono::steady_clock> start{ std::chrono::steady_clock::now() };

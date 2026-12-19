@@ -30,6 +30,11 @@ public:
 private:
 	const int parameterIndex;
 
+	// The parameter which was read on the last call
+	MediaTrack* currentTrack{ nullptr };
+	int currentDeviceIndex{ -1 };
+	int currentParamIndex{ -1 };
+
 	std::string addressName;
 	std::string addressValue;
 	std::string addressValueStr;

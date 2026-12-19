@@ -39,8 +39,11 @@ gaccel_register_t restartControllersAccel = { {0,0,0}, "DrivenByMoss: Restart al
 std::unique_ptr <JvmManager> jvmManager;
 
 // MIDI port handling
-std::set<int> activeMidiOutputs;
-std::set<int> activeMidiInputs;
+using DeviceSet = std::set<int>;
+DeviceSet activeMidiOutputs;
+// Atomic shared snapshot since it is read from the audio thread (lock-free access)
+std::shared_ptr<DeviceSet> activeMidiInputs = std::make_shared<DeviceSet>();
+std::mutex activeMidiMutex; // only needed for writes, not reads
 
 // The audio hook for MIDI communication
 audio_hook_register_t audioHook;
@@ -53,9 +56,6 @@ std::mutex deviceDataMutex; // only needed for writes, not reads
 // Java to internal Reaper
 LocalMidiEventDispatcher localMidiEventDispatcher{};
 
-// Defined in DrivenByMossSurface.cpp
-extern DrivenByMossSurface* surfaceInstance;
-
 
 /**
  * Java callback for an OSC style command to be executed in Reaper without a parameter.
@@ -67,7 +67,8 @@ extern DrivenByMossSurface* surfaceInstance;
  */
 static void ProcessNoArgCPP(JNIEnv* env, jobject object, jstring processor, jstring command)
 {
-	if (env == nullptr || surfaceInstance == nullptr)
+	const SurfaceAccess surface;
+	if (env == nullptr || !surface.IsAvailable())
 		return;
 	const char* proc = env->GetStringUTFChars(processor, nullptr);
 	if (proc == nullptr)
@@ -75,7 +76,7 @@ static void ProcessNoArgCPP(JNIEnv* env, jobject object, jstring processor, jstr
 	const char* cmd = command == nullptr ? nullptr : env->GetStringUTFChars(command, nullptr);
 	std::string procstr(proc);
 	std::string path(cmd == nullptr ? "" : cmd);
-	surfaceInstance->GetOscParser().Process(procstr, path);
+	surface->GetOscParser().Process(procstr, path);
 	env->ReleaseStringUTFChars(processor, proc);
 	if (cmd != nullptr)
 		env->ReleaseStringUTFChars(command, cmd);
@@ -93,7 +94,8 @@ static void ProcessNoArgCPP(JNIEnv* env, jobject object, jstring processor, jstr
  */
 static void ProcessStringArgCPP(JNIEnv* env, jobject object, jstring processor, jstring command, jstring value)
 {
-	if (env == nullptr || surfaceInstance == nullptr)
+	const SurfaceAccess surface;
+	if (env == nullptr || !surface.IsAvailable())
 		return;
 	const char* proc = env->GetStringUTFChars(processor, nullptr);
 	if (proc == nullptr)
@@ -108,7 +110,7 @@ static void ProcessStringArgCPP(JNIEnv* env, jobject object, jstring processor, 
 	std::string procstr(proc);
 	std::string path(cmd == nullptr ? "" : cmd);
 	std::string valueString(val);
-	surfaceInstance->GetOscParser().Process(procstr, path, valueString);
+	surface->GetOscParser().Process(procstr, path, valueString);
 	env->ReleaseStringUTFChars(value, val);
 	env->ReleaseStringUTFChars(processor, proc);
 	if (cmd != nullptr)
@@ -127,7 +129,8 @@ static void ProcessStringArgCPP(JNIEnv* env, jobject object, jstring processor, 
  */
 static void ProcessStringArgsCPP(JNIEnv* env, jobject object, jstring processor, jstring command, jobjectArray values)
 {
-	if (env == nullptr || surfaceInstance == nullptr)
+	const SurfaceAccess surface;
+	if (env == nullptr || !surface.IsAvailable())
 		return;
 
 	const char* proc = env->GetStringUTFChars(processor, nullptr);
@@ -139,15 +142,18 @@ static void ProcessStringArgsCPP(JNIEnv* env, jobject object, jstring processor,
 	for (int i = 0; i < stringCount; i++)
 	{
 		jobject objectValue = env->GetObjectArrayElement(values, i);
+		if (objectValue == nullptr)
+			continue;
 		// jobject is not polymorphic
 		DISABLE_WARNING_NO_STATIC_DOWNCAST
 		jstring value = static_cast<jstring>(objectValue);
 		const char* val = env->GetStringUTFChars(value, nullptr);
-		if (val == nullptr)
-			continue;
-		parameters.push_back(val);
-
-		env->ReleaseStringUTFChars(value, val);
+		if (val != nullptr)
+		{
+			parameters.push_back(val);
+			env->ReleaseStringUTFChars(value, val);
+		}
+		env->DeleteLocalRef(objectValue);
 	}
 
 	const char* cmd = command == nullptr ? nullptr : env->GetStringUTFChars(command, nullptr);
@@ -155,7 +161,7 @@ static void ProcessStringArgsCPP(JNIEnv* env, jobject object, jstring processor,
 	std::string procstr(proc);
 	std::string path(cmd == nullptr ? "" : cmd);
 
-	surfaceInstance->GetOscParser().Process(procstr, path, parameters);
+	surface->GetOscParser().Process(procstr, path, parameters);
 
 	env->ReleaseStringUTFChars(processor, proc);
 	if (cmd != nullptr)
@@ -174,7 +180,8 @@ static void ProcessStringArgsCPP(JNIEnv* env, jobject object, jstring processor,
  */
 static void ProcessIntArgCPP(JNIEnv* env, jobject object, jstring processor, jstring command, jint value)
 {
-	if (env == nullptr || surfaceInstance == nullptr)
+	const SurfaceAccess surface;
+	if (env == nullptr || !surface.IsAvailable())
 		return;
 	const char* proc = env->GetStringUTFChars(processor, nullptr);
 	if (proc == nullptr)
@@ -182,7 +189,7 @@ static void ProcessIntArgCPP(JNIEnv* env, jobject object, jstring processor, jst
 	const char* cmd = command == nullptr ? nullptr : env->GetStringUTFChars(command, nullptr);
 	std::string procstr(proc);
 	std::string path(cmd == nullptr ? "" : cmd);
-	surfaceInstance->GetOscParser().Process(procstr, path, gsl::narrow_cast<int> (value));
+	surface->GetOscParser().Process(procstr, path, gsl::narrow_cast<int> (value));
 	env->ReleaseStringUTFChars(processor, proc);
 	if (cmd != nullptr)
 		env->ReleaseStringUTFChars(command, cmd);
@@ -200,7 +207,8 @@ static void ProcessIntArgCPP(JNIEnv* env, jobject object, jstring processor, jst
  */
 static void ProcessDoubleArgCPP(JNIEnv* env, jobject object, jstring processor, jstring command, jdouble value)
 {
-	if (env == nullptr || surfaceInstance == nullptr)
+	const SurfaceAccess surface;
+	if (env == nullptr || !surface.IsAvailable())
 		return;
 	const char* proc = env->GetStringUTFChars(processor, nullptr);
 	if (proc == nullptr)
@@ -208,7 +216,7 @@ static void ProcessDoubleArgCPP(JNIEnv* env, jobject object, jstring processor, 
 	const char* cmd = command == nullptr ? nullptr : env->GetStringUTFChars(command, nullptr);
 	std::string procstr(proc);
 	std::string path(cmd == nullptr ? "" : cmd);
-	surfaceInstance->GetOscParser().Process(procstr, path, value);
+	surface->GetOscParser().Process(procstr, path, value);
 	env->ReleaseStringUTFChars(processor, proc);
 	if (cmd != nullptr)
 		env->ReleaseStringUTFChars(command, cmd);
@@ -225,13 +233,14 @@ static void ProcessDoubleArgCPP(JNIEnv* env, jobject object, jstring processor, 
  */
 static void EnableUpdatesCPP(JNIEnv* env, jobject object, jstring processor, jboolean enable)
 {
-	if (env == nullptr || surfaceInstance == nullptr)
+	const SurfaceAccess surface;
+	if (env == nullptr || !surface.IsAvailable())
 		return;
 	const char* proc = env->GetStringUTFChars(processor, nullptr);
 	if (proc == nullptr)
 		return;
 	std::string procstr(proc);
-	surfaceInstance->GetDataCollector().EnableUpdate(procstr, enable);
+	surface->GetDataCollector().EnableUpdate(procstr, enable);
 	env->ReleaseStringUTFChars(processor, proc);
 }
 
@@ -246,13 +255,14 @@ static void EnableUpdatesCPP(JNIEnv* env, jobject object, jstring processor, jbo
  */
 static void DelayUpdatesCPP(JNIEnv* env, jobject object, jstring processor)
 {
-	if (env == nullptr || surfaceInstance == nullptr)
+	const SurfaceAccess surface;
+	if (env == nullptr || !surface.IsAvailable())
 		return;
 	const char* proc = env->GetStringUTFChars(processor, nullptr);
 	if (proc == nullptr)
 		return;
 	std::string procstr(proc);
-	surfaceInstance->GetDataCollector().DelayUpdate(procstr);
+	surface->GetDataCollector().DelayUpdate(procstr);
 	env->ReleaseStringUTFChars(processor, proc);
 }
 
@@ -269,7 +279,8 @@ static void DelayUpdatesCPP(JNIEnv* env, jobject object, jstring processor)
  */
 static void ProcessMidiArgCPP(const JNIEnv* env, jobject object, jint deviceID, jint status, jint data1, jint data2)
 {
-	if (env == nullptr || surfaceInstance == nullptr)
+	const SurfaceAccess surface;
+	if (env == nullptr || !surface.IsAvailable())
 		return;
 
 	MIDI_event_t event{};
@@ -291,10 +302,11 @@ static void ProcessMidiArgCPP(const JNIEnv* env, jobject object, jint deviceID, 
  */
 static jobject GetMidiInputsCPP(JNIEnv* env, jobject object)
 {
-	if (env == nullptr || surfaceInstance == nullptr)
+	const SurfaceAccess surface;
+	if (env == nullptr || !surface.IsAvailable())
 		return nullptr;
 
-	jobject treeMap = surfaceInstance->jvmManager->CreateTreeMap(*env);
+	jobject treeMap = surface->jvmManager->CreateTreeMap(*env);
 	const int numMidiInputs = GetNumMIDIInputs();
 	for (int deviceID = 0; deviceID < numMidiInputs; deviceID++)
 	{
@@ -306,7 +318,7 @@ static jobject GetMidiInputsCPP(JNIEnv* env, jobject object)
 		char buf[512];
 		DISABLE_WARNING_ARRAY_POINTER_DECAY
 		if (GetMIDIInputNameNoAlias(deviceID, buf, sizeof(buf)))
-			surfaceInstance->jvmManager->AddToTreeMap(*env, treeMap, deviceID, buf);
+			surface->jvmManager->AddToTreeMap(*env, treeMap, deviceID, buf);
 	}
 
 	return treeMap;
@@ -322,10 +334,11 @@ static jobject GetMidiInputsCPP(JNIEnv* env, jobject object)
  */
 static jobject GetMidiOutputsCPP(JNIEnv* env, jobject object)
 {
-	if (env == nullptr || surfaceInstance == nullptr)
+	const SurfaceAccess surface;
+	if (env == nullptr || !surface.IsAvailable())
 		return nullptr;
 
-	jobject treeMap = surfaceInstance->jvmManager->CreateTreeMap(*env);
+	jobject treeMap = surface->jvmManager->CreateTreeMap(*env);
 	const int numMidiOutputs = GetNumMIDIOutputs();
 	for (int deviceID = 0; deviceID < numMidiOutputs; deviceID++)
 	{
@@ -337,10 +350,28 @@ static jobject GetMidiOutputsCPP(JNIEnv* env, jobject object)
 		char buf[512];
 		DISABLE_WARNING_ARRAY_POINTER_DECAY
 		if (GetMIDIOutputNameNoAlias(deviceID, buf, sizeof(buf)))
-			surfaceInstance->jvmManager->AddToTreeMap(*env, treeMap, deviceID, buf);
+			surface->jvmManager->AddToTreeMap(*env, treeMap, deviceID, buf);
 	}
 
 	return treeMap;
+}
+
+
+/**
+ * Add or remove a MIDI input to/from the active MIDI inputs.
+ *
+ * @param deviceID The ID of the MIDI input
+ * @param isActive True to add the MIDI input otherwise it is removed
+ */
+static void SetMidiInputActive(int deviceID, bool isActive)
+{
+	const std::lock_guard<std::mutex> lock(activeMidiMutex);
+	std::shared_ptr<DeviceSet> updated = std::make_shared<DeviceSet>(*std::atomic_load(&activeMidiInputs));
+	if (isActive)
+		updated->insert(deviceID);
+	else
+		updated->erase(deviceID);
+	std::atomic_store(&activeMidiInputs, updated);
 }
 
 
@@ -357,7 +388,7 @@ static jboolean OpenMidiInputCPP(JNIEnv* env, jobject object, jint deviceID)
 	const int id = gsl::narrow_cast<int>(deviceID);
 	if (id >= 0 && id < GetNumMIDIInputs())
 	{
-		activeMidiInputs.insert(deviceID);
+		SetMidiInputActive(id, true);
 		return JNI_TRUE;
 	}
 	return JNI_FALSE;
@@ -377,6 +408,7 @@ static jboolean OpenMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID)
 	const int id = gsl::narrow_cast<int>(deviceID);
 	if (id >= 0 && id < GetNumMIDIOutputs())
 	{
+		const std::lock_guard<std::mutex> lock(activeMidiMutex);
 		activeMidiOutputs.insert(deviceID);
 		return JNI_TRUE;
 	}
@@ -391,9 +423,9 @@ static jboolean OpenMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID)
  * @param object   The JNI object
  * @param deviceID The ID of the MIDI input to close
  */
-static void CloseMidiInputCPP(JNIEnv* env, jobject object, jint deviceID) noexcept
+static void CloseMidiInputCPP(JNIEnv* env, jobject object, jint deviceID)
 {
-	activeMidiInputs.erase(deviceID);
+	SetMidiInputActive(gsl::narrow_cast<int>(deviceID), false);
 }
 
 
@@ -404,8 +436,9 @@ static void CloseMidiInputCPP(JNIEnv* env, jobject object, jint deviceID) noexce
  * @param object   The JNI object
  * @param deviceID The ID of the MIDI output to close
  */
-static void CloseMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID) noexcept
+static void CloseMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID)
 {
+	const std::lock_guard<std::mutex> lock(activeMidiMutex);
 	activeMidiOutputs.erase(deviceID);
 }
 
@@ -420,55 +453,25 @@ static void CloseMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID) noexc
  */
 static void SendMidiDataCPP(JNIEnv* env, jobject object, jint deviceID, jbyteArray data)
 {
-	if (env == nullptr || surfaceInstance == nullptr)
+	const SurfaceAccess surface;
+	if (env == nullptr || !surface.IsAvailable())
 		return;
 
 	const jsize length = env->GetArrayLength(data);
 	if (length <= 0)
 		return;
-
-	// Fast path: get bytes into a temp buffer on the JNI thread
-	jboolean isCopy;
-	jbyte* source = env->GetByteArrayElements(data, &isCopy);
-	if (source == nullptr)
-		return;
-
-	if (length <= 3)
-	{
-		// ---------- 1‑3 bytes ----------
-		const gsl::span<jbyte> spanSource(source, length);
-		std::unique_ptr<Midi3> m = std::make_unique<Midi3>();
-		m->deviceId = gsl::narrow_cast<uint32_t>(deviceID);
-		m->status = gsl::narrow_cast<uint8_t>(source[0]);
-		m->data1 = length > 1 ? gsl::narrow_cast<uint8_t>(gsl::at(spanSource, 1)) : 0;
-		m->data2 = length > 2 ? gsl::narrow_cast<uint8_t>(gsl::at(spanSource, 2)) : 0;
-		surfaceInstance->outgoingMidiQueue3.push(std::move(m));
-	}
-	else if (length <= kSyx1k_Max)
-	{
-		// ---------- ≤ 1 024 bytes ----------
-		std::unique_ptr<MidiSyx1k> m = std::make_unique<MidiSyx1k>();
-		m->deviceId = gsl::narrow_cast<uint32_t>(deviceID);
-		m->size = gsl::narrow_cast<uint32_t>(length);
-		std::memcpy(m->data, source, length);
-		surfaceInstance->outgoingMidiQueue1k.push(std::move(m));
-	}
-	else if (length <= kSyx64k_Max)
-	{
-		// ---------- ≤ 65 536 bytes ----------
-		std::unique_ptr<MidiSyx64k> m = std::make_unique<MidiSyx64k>();
-		m->deviceId = gsl::narrow_cast<uint32_t>(deviceID);
-		m->size = gsl::narrow_cast<uint32_t>(length);
-		std::memcpy(m->data, source, length);
-		surfaceInstance->outgoingMidiQueue64k.push(std::move(m));
-	}
-	else
+	if (length > kSyx64k_Max)
 	{
 		ReaDebug::Log("DrivenByMoss: Attempt to send MIDI message greater 64k.\n");
 		return;
 	}
 
-	env->ReleaseByteArrayElements(data, source, JNI_ABORT);
+	MidiOutMessage message{};
+	message.deviceId = gsl::narrow_cast<uint32_t>(deviceID);
+	message.data.resize(length);
+	DISABLE_WARNING_REINTERPRET_CAST
+	env->GetByteArrayRegion(data, 0, length, reinterpret_cast<jbyte*>(message.data.data()));
+	surface->EnqueueOutgoingMidi(std::move(message));
 }
 
 
@@ -513,7 +516,14 @@ static void SetFiltersCPP(JNIEnv* env, jobject object, jint deviceID, jint noteI
 	for (jsize i = 0; i < count; ++i)
 	{
 		jstring jStr = static_cast<jstring>(env->GetObjectArrayElement(filters, i));
+		if (jStr == nullptr)
+			continue;
 		const char* raw = env->GetStringUTFChars(jStr, nullptr);
+		if (raw == nullptr)
+		{
+			env->DeleteLocalRef(jStr);
+			continue;
+		}
 		std::string hex(raw);
 		env->ReleaseStringUTFChars(jStr, raw);
 		env->DeleteLocalRef(jStr);
@@ -617,6 +627,7 @@ static void SetVelocityTranslationTableCPP(JNIEnv* env, jobject object, jint dev
 	if (!CopyJIntArray128(env, table, parsed))
 		return;
 
+	const std::lock_guard<std::mutex> lock(deviceDataMutex);
 	std::shared_ptr<DeviceMap> current = std::atomic_load(&deviceDataSnapshot);
 	if (!current)
 		current = std::make_shared<DeviceMap>();
@@ -775,11 +786,12 @@ static IReaperControlSurface* createFunc(const char* type_string, const char* co
 
 	// Note: delete is called from Reaper on shutdown, no need to do it ourselves
 	DISABLE_WARNING_DONT_USE_NEW
-	surfaceInstance = new DrivenByMossSurface(jvmManager, GetMidiOutput);
+	DrivenByMossSurface* surface = new DrivenByMossSurface(jvmManager, GetMidiOutput);
+	surfaceInstance = surface;
 
 	ReaDebug::Log("DrivenByMoss: Surface created.\n");
 
-	return surfaceInstance;
+	return surface;
 }
 
 // Callback function for Reaper to create the configuration dialog of the extension
@@ -838,7 +850,7 @@ static bool ProcessExtensionLine(const char* line, ProjectStateContext* ctx, boo
 		if (token != nullptr)
 		{
 			std::string tokenStr = token;
-			if (tokenStr.at(0) == '>')
+			if (!tokenStr.empty() && tokenStr.at(0) == '>')
 				break;
 		}
 
@@ -915,7 +927,8 @@ project_config_extension_t pcreg =
 inline static bool ProcessMidiEvents(const DeviceNoteData& deviceData, MIDI_event_t* event) noexcept
 {
 	const unsigned char data1 = event->size > 1 ? event->midi_message[1] : 0;
-	if (data1 >= 128)
+	const unsigned char data2 = event->size > 2 ? event->midi_message[2] : 0;
+	if (data1 >= 128 || data2 >= 128)
 		return false;
 
 	// Do not use gsl:at for performance reasons!
@@ -937,19 +950,10 @@ inline static bool ProcessMidiEvents(const DeviceNoteData& deviceData, MIDI_even
 		{
 			if (isNote)
 			{
-				if (deviceData.keyLookup[noteIdx][data1] < 0)
+				if (deviceData.keyLookup[noteIdx][data1] < 0 || deviceData.velocityLookup[noteIdx][data2] < 0)
 					continue;
 
 				event->midi_message[1] = deviceData.keyLookup[noteIdx][data1];
-
-				const unsigned char data2 = event->size > 2 ? event->midi_message[2] : 0;
-
-				if (deviceData.velocityLookup[noteIdx][data2] < 0)
-					continue;
-
-				if (data2 >= 128)
-					return false;
-
 				event->midi_message[2] = deviceData.velocityLookup[noteIdx][data2];
 			}
 
@@ -963,8 +967,9 @@ inline static bool ProcessMidiEvents(const DeviceNoteData& deviceData, MIDI_even
 
 static void OnExit() noexcept
 {
-	if (surfaceInstance != nullptr)
-		surfaceInstance->Shutdown();
+	DrivenByMossSurface* surface = surfaceInstance;
+	if (surface != nullptr)
+		surface->Shutdown();
 }
 
 
@@ -981,10 +986,14 @@ static void OnExit() noexcept
  */
 static void OnAudioBuffer(bool isPost, int len, double srate, struct audio_hook_register_t* reg)
 {
-	if (surfaceInstance == nullptr || isPost)
+	if (isPost)
+		return;
+	const SurfaceAccess surface;
+	if (!surface.IsAvailable())
 		return;
 
-	for (const auto& deviceID : activeMidiInputs)
+	const std::shared_ptr<DeviceSet> midiInputs = std::atomic_load(&activeMidiInputs);
+	for (const auto& deviceID : *midiInputs)
 	{
 		midi_Input* midiin = GetMidiInput(deviceID);
 		if (!midiin)
@@ -1012,25 +1021,32 @@ static void OnAudioBuffer(bool isPost, int len, double srate, struct audio_hook_
 		{
 			const int size = event->size;
 			if (size == 0)
+			{
+				position = nextPosition;
 				continue;
+			}
 
 			if (size > 3)
 			{
 				if (size < 1024)
-					surfaceInstance->EnqueueSysex1k(deviceID, event->midi_message, event->size);
+					surface->EnqueueSysex1k(deviceID, event->midi_message, event->size);
 				else
-					surfaceInstance->EnqueueSysex64k(deviceID, event->midi_message, event->size);
+					surface->EnqueueSysex64k(deviceID, event->midi_message, event->size);
+				position = nextPosition;
 				continue;
 			}
 
 			const uint8_t status = event->midi_message[0];
 			// Ignore active sensing
 			if (status == 0 || status == 0xFE)
+			{
+				position = nextPosition;
 				continue;
+			}
 
 			const uint8_t data1 = (size > 1) ? event->midi_message[1] : 0;
 			const uint8_t data2 = (size > 2) ? event->midi_message[2] : 0;
-			surfaceInstance->EnqueueMidi3(deviceID, status, data1, data2);
+			surface->EnqueueMidi3(deviceID, status, data1, data2);
 			// Apply note input filters
 			if (!ProcessMidiEvents(deviceData, event))
 			{

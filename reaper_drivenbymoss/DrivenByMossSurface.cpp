@@ -1,12 +1,27 @@
 // Copyright (c) 2018-2026 by Jürgen Moßgraber (www.mossgrabers.de)
 // Licensed under LGPLv3 - http://www.gnu.org/licenses/lgpl-3.0.txt
 
+#include <thread>
 
 #include "ReaDebug.h"
 #include "DrivenByMossSurface.h"
 
 // Singleton, deleted from Reaper
-DrivenByMossSurface* surfaceInstance = nullptr;
+std::atomic<DrivenByMossSurface*> surfaceInstance{ nullptr };
+
+// The number of currently active accesses to the surface
+std::atomic<int> SurfaceAccess::users{ 0 };
+
+
+/**
+ * Wait until no thread uses the surface anymore. The surface must already be removed from the global
+ * variable.
+ */
+void SurfaceAccess::WaitUntilUnused() noexcept
+{
+	while (users.load() > 0)
+		std::this_thread::yield();
+}
 
 
 /**
@@ -24,16 +39,20 @@ DrivenByMossSurface::DrivenByMossSurface(std::unique_ptr<JvmManager>& aJvmManage
  */
 DrivenByMossSurface::~DrivenByMossSurface()
 {
+	// Null global variables but only if there is not already a new surface
+	DrivenByMossSurface* expected = this;
+	if (surfaceInstance.compare_exchange_strong(expected, nullptr))
+		ReaDebug::setModel(nullptr);
+
+	// The audio and Java threads might still use this surface
+	SurfaceAccess::WaitUntilUnused();
+
 	// Do not destroy the JVM if this is not a real shutdown (= when triggered from closing the configuration dialog)
 	if (this->isShutdown)
 	{
 		if (jvmManager)
 			jvmManager.reset();
 	}
-
-	// Null global variables
-	ReaDebug::setModel(nullptr);
-	surfaceInstance = nullptr;
 }
 
 
@@ -100,7 +119,7 @@ void DrivenByMossSurface::Run()
 	try
 	{
 		this->SendMIDIEventsToJava();
-		surfaceInstance->SendMIDIEventsToOutputs();
+		this->SendMIDIEventsToOutputs();
 		this->functionExecutor.ExecuteFunctions();
 	}
 	catch (const std::exception& ex)
@@ -236,23 +255,21 @@ void DrivenByMossSurface::SendMIDIEventsToJava()
 
 void DrivenByMossSurface::SendMIDIEventsToOutputs()
 {
-	// Satisfy the C API
-	DISABLE_WARNING_ARRAY_POINTER_DECAY
+	std::vector<MidiOutMessage> messages;
+	{
+		const std::lock_guard<std::mutex> lock(this->outgoingMidiMutex);
+		messages.swap(this->outgoingMidi);
+	}
 
-	// ---------- 3‑byte ----------
-	std::unique_ptr<Midi3> m3;
-	while ((m3 = this->outgoingMidiQueue3.pop()) != nullptr)
-		HandleShortMidi(m3->deviceId, m3->status, m3->data1, m3->data2);
-
-	// ---------- ≤ 1 024 ----------
-	std::unique_ptr<MidiSyx1k> m1k;
-	while ((m1k = this->outgoingMidiQueue1k.pop()) != nullptr)
-		HandleSysex(m1k->deviceId, m1k->data, m1k->size);
-
-	// ---------- ≤ 65 536 ----------
-	std::unique_ptr<MidiSyx64k> m64;
-	while ((m64 = this->outgoingMidiQueue64k.pop()) != nullptr)
-		HandleSysex(m64->deviceId, m64->data, m64->size);
+	for (const MidiOutMessage& message : messages)
+	{
+		const std::vector<uint8_t>& data = message.data;
+		const size_t size = data.size();
+		if (size > 3)
+			HandleSysex(message.deviceId, data.data(), gsl::narrow_cast<uint32_t>(size));
+		else if (size > 0)
+			HandleShortMidi(message.deviceId, data.at(0), size > 1 ? data.at(1) : 0, size > 2 ? data.at(2) : 0);
+	}
 }
 
 

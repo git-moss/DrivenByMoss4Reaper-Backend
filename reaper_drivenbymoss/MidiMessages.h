@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
+#include <vector>
 
 /* ──────────────────────────────────────────────────────────────── */
 /* 1.  Short (1‑ to 3‑byte) MIDI messages                           */
@@ -42,5 +43,13 @@ struct MidiSyx64k {
     uint8_t  data[kSyx64k_Max];
 };
 static_assert(std::is_trivially_copyable<MidiSyx64k>::value, "");
+
+/* ──────────────────────────────────────────────────────────────── */
+/* 4.  Outgoing MIDI message of any length                          */
+/* ──────────────────────────────────────────────────────────────── */
+struct MidiOutMessage {
+    uint32_t             deviceId;
+    std::vector<uint8_t> data;      // 1 … 65 536 bytes
+};
 
 #endif /* _DBM_MIDI_MESSAGES_H_ */

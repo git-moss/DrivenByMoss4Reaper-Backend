@@ -29,6 +29,16 @@ int DeviceProcessor::GetDeviceSelection() noexcept
 
 
 /** {@inheritDoc} */
+int InstrumentDeviceProcessor::GetDeviceSelection() noexcept
+{
+	MediaTrack* track = this->model.GetDeviceTrack(ReaperUtils::GetProject());
+	if (track == nullptr)
+		return -1;
+	return TrackFX_GetInstrument(track);
+}
+
+
+/** {@inheritDoc} */
 void DeviceProcessor::Process(std::deque<std::string>& path) noexcept
 {
 	if (path.empty())
@@ -65,7 +75,7 @@ void DeviceProcessor::Process(std::deque<std::string>& path) noexcept
 	}
 
 	ReaProject* project = ReaperUtils::GetProject();
-	MediaTrack* track = GetSelectedTrack2(project, 0, true);
+	MediaTrack* track = this->model.GetDeviceTrack(project);
 	if (track == nullptr)
 		return;
 
@@ -115,7 +125,7 @@ void DeviceProcessor::Process(std::deque<std::string>& path, int value) noexcept
 	const char* part = SafeGet(path, 0);
 
 	ReaProject* project = ReaperUtils::GetProject();
-	MediaTrack* track = GetSelectedTrack2(project, 0, true);
+	MediaTrack* track = this->model.GetDeviceTrack(project);
 	if (track == nullptr)
 		return;
 
@@ -196,7 +206,7 @@ void DeviceProcessor::Process(std::deque<std::string>& path, double value) noexc
 	const char* part = SafeGet(path, 0);
 
 	ReaProject* project = ReaperUtils::GetProject();
-	MediaTrack* track = GetSelectedTrack2(project, 0, true);
+	MediaTrack* track = this->model.GetDeviceTrack(project);
 	if (track == nullptr)
 		return;
 
@@ -219,7 +229,7 @@ void DeviceProcessor::Process(std::deque<std::string>& path, const std::string& 
 	const char* part = SafeGet(path, 0);
 
 	ReaProject* project = ReaperUtils::GetProject();
-	MediaTrack* track = GetSelectedTrack2(project, 0, true);
+	MediaTrack* track = this->model.GetDeviceTrack(project);
 	if (track == nullptr)
 		return;
 

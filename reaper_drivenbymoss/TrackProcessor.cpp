@@ -12,8 +12,6 @@
 #include "StringUtils.h"
 #include "DrivenByMossSurface.h"
 
-extern DrivenByMossSurface* surfaceInstance;
-
 
 /**
  * Constructor.
@@ -180,6 +178,15 @@ void TrackProcessor::Process(std::deque<std::string>& path, int value)
 	if (path.empty())
 		return;
 
+	const char* cmd = SafeGet(path, 1);
+
+	// Must also work if there is no selected track (to be able to un-pin)
+	if (std::strcmp(cmd, "pin") == 0)
+	{
+		this->model.pinnedTrackIndex = value;
+		return;
+	}
+
 	ReaProject* project = ReaperUtils::GetProject();
 	const int trackIndex = GetTrackIndex(project, atoi(SafeGet(path, 0)));
 	if (trackIndex < 0)
@@ -188,13 +195,11 @@ void TrackProcessor::Process(std::deque<std::string>& path, int value)
 	if (!track)
 		return;
 
-	const char* cmd = SafeGet(path, 1);
-
 	if (std::strcmp(cmd, "select") == 0)
 	{
 		SetOnlyTrackSelected(track);
 		ScrollTrackIntoView(track);
-		const int deviceCount = TrackFX_GetCount(track);
+		const int deviceCount = TrackFX_GetCount(this->model.GetDeviceTrack(project));
 		if (this->model.deviceSelected >= deviceCount)
 			this->model.deviceSelected = 0;
 		return;
@@ -207,7 +212,7 @@ void TrackProcessor::Process(std::deque<std::string>& path, int value)
 		if (isSelected)
 		{
 			ScrollTrackIntoView(track);
-			const int deviceCount = TrackFX_GetCount(track);
+			const int deviceCount = TrackFX_GetCount(this->model.GetDeviceTrack(project));
 			if (this->model.deviceSelected >= deviceCount)
 				this->model.deviceSelected = 0;
 		}
@@ -270,12 +275,6 @@ void TrackProcessor::Process(std::deque<std::string>& path, int value)
 		Undo_BeginBlock2(project);
 		SetTrackUIInputMonitor(track, value > 0 ? 2 : 0, IGNORE_GROUP_FLAGS);
 		Undo_EndBlock2(project, "Toggle track recording monitor", UNDO_STATE_ALL);
-		return;
-	}
-
-	if (std::strcmp(cmd, "pin") == 0)
-	{
-		this->model.pinnedTrackIndex = value;
 		return;
 	}
 
@@ -349,12 +348,14 @@ void TrackProcessor::Process(std::deque<std::string>& path, double value)
 			DISABLE_WARNING_DANGLING_POINTER
 				const std::unique_ptr<Send>& send = trackData->GetSend(sendIndex);
 			send->volume = ReaperUtils::DBToValue(SLIDER2DB(value * 1000.0));
-			CSurf_OnSendVolumeChange(track, sendIndex, send->volume, false);
+			// Hardware outputs are indexed before the sends
+			CSurf_OnSendVolumeChange(track, GetTrackNumSends(track, 1) + sendIndex, send->volume, false);
 			return;
 		}
 		if (std::strcmp(subcmd, "active") == 0)
 		{
-			ToggleTrackSendUIMute(track, sendIndex);
+			// Hardware outputs are indexed before the sends
+			ToggleTrackSendUIMute(track, GetTrackNumSends(track, 1) + sendIndex);
 		}
 		return;
 	}
@@ -521,24 +522,22 @@ void TrackProcessor::Process(std::deque<std::string>& path, const std::vector<st
 			// Set the color if present
 			if (strlen(values.at(2).c_str()) > 0)
 			{
-				int red{ 0 };
-				int green{ 0 };
-				int blue{ 0 };
+				// Do not return on an error, otherwise the undo block is not closed
 				try
 				{
 					std::cmatch result;
-					if (!std::regex_search(values.at(2).c_str(), result, colorPattern))
-						return;
-					red = std::atoi(result.str(1).c_str());
-					green = std::atoi(result.str(2).c_str());
-					blue = std::atoi(result.str(3).c_str());
+					if (std::regex_search(values.at(2).c_str(), result, colorPattern))
+					{
+						const int red = std::atoi(result.str(1).c_str());
+						const int green = std::atoi(result.str(2).c_str());
+						const int blue = std::atoi(result.str(3).c_str());
+						SetTrackColor(track, ColorToNative(red, green, blue));
+					}
 				}
 				catch (...)
 				{
-					return;
+					ReaDebug() << "Could not set the color of the new track.";
 				}
-
-				SetTrackColor(track, ColorToNative(red, green, blue));
 			}
 
 			// Add devices, if any
@@ -546,8 +545,9 @@ void TrackProcessor::Process(std::deque<std::string>& path, const std::vector<st
 			{
 				const char* deviceName = values.at(i).c_str();
 				const int position = TrackFX_AddByName(track, deviceName, false, -1);
-				if (position >= 0)
-					TrackFX_CopyToTrack(track, position, track, 3 - gsl::narrow_cast<int> (i), true);
+				const int newPosition = gsl::narrow_cast<int> (i) - 3;
+				if (position >= 0 && position != newPosition)
+					TrackFX_CopyToTrack(track, position, track, newPosition, true);
 			}
 		}
 
@@ -674,26 +674,7 @@ void TrackProcessor::SetIsActivated(ReaProject* project, bool enable) noexcept
 
 int TrackProcessor::GetTrackIndex(ReaProject* project, int dawTrackIndex) const noexcept
 {
-	const int count = CountTracks(project);
-	if (dawTrackIndex < 0 || dawTrackIndex >= count)
-		return -1;
-
-	int trackIndex{ 0 };
-	int trackState{};
-	for (int index = 0; index < count; index++)
-	{
-		MediaTrack* mediaTrack = GetTrack(project, index);
-		if (mediaTrack == nullptr)
-			continue;
-		// Ignore track if hidden
-		GetTrackState(mediaTrack, &trackState);
-		if ((trackState & 1024) > 0)
-			continue;
-		if (dawTrackIndex == trackIndex)
-			return index;
-		trackIndex++;
-	}
-	return -1;
+	return ReaperUtils::GetTrackIndex(project, dawTrackIndex);
 }
 
 

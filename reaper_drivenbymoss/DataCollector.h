@@ -39,6 +39,8 @@ public:
 private:
 	const static int DELAY{ 300 };
 	static const int SLOW_UPDATE{ 16 };
+	// The number of digits to use for positions, the default (6) is not sufficient for positions above 1000
+	static const int POSITION_PRECISION{ 10 };
 
 	std::map<std::string, bool> disableUpdateMap;
 	std::map<std::string, long long> delayUpdateMap;
@@ -49,6 +51,7 @@ private:
 
 	Model& model;
 	MediaTrack* selectedTrack{ nullptr };
+	ReaProject* sessionProject{ nullptr };
 	int projectState{ -1 };
 
 	const static int BUFFER_SIZE{ 65535 };
@@ -135,12 +138,16 @@ private:
 
 	// Instrument device values
 	int instrumentExists{ -1 };
+	int instrumentWindow{ -1 };
+	int instrumentBypass{ -1 };
 	int instrumentPosition{ -1 };
 	std::string instrumentName{};
 	int instrumentParameterCount{ 0 };
 
 	// Equalizer device values
 	int eqExists{ -1 };
+	int eqWindow{ -1 };
+	int eqBypass{ -1 };
 	std::vector<std::string> eqBandTypes;
 
 	// Browser values

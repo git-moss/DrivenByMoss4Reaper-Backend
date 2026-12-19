@@ -21,8 +21,12 @@ void FunctionExecutor::AddFunction(std::function<void(void)> f)
  */
 void FunctionExecutor::ExecuteFunctions()
 {
-	const std::lock_guard<std::mutex> lock(this->execMutex);
-	for (auto &task : this->tasks)
+	// Do not hold the lock during execution since the tasks might add new functions (e.g. for logging)
+	std::vector<std::function<void(void)>> currentTasks;
+	{
+		const std::lock_guard<std::mutex> lock(this->execMutex);
+		currentTasks.swap(this->tasks);
+	}
+	for (auto &task : currentTasks)
 		task();
-	this->tasks.clear();
 }

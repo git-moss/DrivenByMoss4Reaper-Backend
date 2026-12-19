@@ -4,6 +4,7 @@
 #ifndef _DBM_DRIVENBYMOSSSURFACE_H_
 #define _DBM_DRIVENBYMOSSSURFACE_H_
 
+#include <atomic>
 #include <mutex>
 #include <gsl/span>
 
@@ -29,11 +30,6 @@ public:
 	ReaderWriterQueue<Midi3, 1024>      incomingMidiQueue3;
 	ReaderWriterQueue<MidiSyx1k, 128>  incomingMidiQueue1k;
 	ReaderWriterQueue<MidiSyx64k, 16> incomingMidiQueue64k;
-
-	// Queues to transfer MIDI from Java to an output port in the audio thread
-	ReaderWriterQueue<Midi3, 1024>      outgoingMidiQueue3;
-	ReaderWriterQueue<MidiSyx1k, 128>  outgoingMidiQueue1k;
-	ReaderWriterQueue<MidiSyx64k, 16> outgoingMidiQueue64k;
 
 
 	DrivenByMossSurface(std::unique_ptr<JvmManager>& aJvmManager, midi_Output* (*aGetMidiOutput)(int idx));
@@ -130,9 +126,19 @@ public:
 		incomingMidiQueue64k.push(std::move(m));
 	}
 
+	// Transfers MIDI from Java (several threads) to the main thread which sends it. Keeps the order of all messages
+	inline void EnqueueOutgoingMidi(MidiOutMessage message)
+	{
+		const std::lock_guard<std::mutex> lock(this->outgoingMidiMutex);
+		this->outgoingMidi.push_back(std::move(message));
+	}
+
 	void SendMIDIEventsToOutputs();
 
 private:
+	std::mutex outgoingMidiMutex;
+	std::vector<MidiOutMessage> outgoingMidi;
+
 	midi_Output* (*GetMidiOutput)(int idx);
 	FunctionExecutor functionExecutor;
 	Model model;
@@ -150,6 +156,54 @@ private:
 
 	void HandleShortMidi(uint32_t deviceId, uint8_t status, uint8_t data1, uint8_t data2);
 	void HandleSysex(uint32_t deviceId, const uint8_t* data, uint32_t size);
+};
+
+
+// Singleton, deleted from Reaper. Other threads than the main thread must only access it via SurfaceAccess!
+extern std::atomic<DrivenByMossSurface*> surfaceInstance;
+
+
+/**
+ * Access the surface from any thread. The surface is not deleted as long as an instance of this class
+ * exists. Does never block and can therefore be used on the audio thread. Do only use it for a short time
+ * since the main thread waits for it when the surface gets deleted.
+ */
+class SurfaceAccess
+{
+public:
+	SurfaceAccess() noexcept
+	{
+		// The order is important: first register, then read the surface
+		users.fetch_add(1);
+		this->surface = surfaceInstance.load();
+	}
+
+	~SurfaceAccess()
+	{
+		users.fetch_sub(1);
+	}
+
+	SurfaceAccess(const SurfaceAccess&) = delete;
+	SurfaceAccess& operator=(const SurfaceAccess&) = delete;
+	SurfaceAccess(SurfaceAccess&&) = delete;
+	SurfaceAccess& operator=(SurfaceAccess&&) = delete;
+
+	bool IsAvailable() const noexcept
+	{
+		return this->surface != nullptr;
+	}
+
+	DrivenByMossSurface* operator->() const noexcept
+	{
+		return this->surface;
+	}
+
+	static void WaitUntilUnused() noexcept;
+
+private:
+	static std::atomic<int> users;
+
+	DrivenByMossSurface* surface{ nullptr };
 };
 
 

@@ -40,6 +40,7 @@ public:
 	int trackFxParamCount{ 0 };
 	int masterFxParamCount{ 0 };
 
+	// Counts only the visible tracks, -1 if no track is pinned
 	int pinnedTrackIndex{ -1 };
 
 
@@ -65,6 +66,7 @@ public:
 	void SetDump();
 	bool ShouldDump();
 
+	MediaTrack* GetDeviceTrack(ReaProject* project) const noexcept;
 	int GetDeviceSelection() noexcept;
 	void SetDeviceSelection(int position) noexcept;
 

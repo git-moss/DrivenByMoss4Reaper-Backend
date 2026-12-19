@@ -72,6 +72,7 @@ private:
 	TrackProcessor 					 trackProcessor;
 	NoteRepeatProcessor              noteRepeatProcessor;
 	DeviceProcessor 				 deviceProcessor;
+	InstrumentDeviceProcessor 		 instrumentDeviceProcessor;
 	EqDeviceProcessor 				 eqDeviceProcessor;
 	ClipProcessor 					 clipProcessor;
 	MarkerProcessor 				 markerProcessor;

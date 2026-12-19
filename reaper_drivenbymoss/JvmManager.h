@@ -132,6 +132,7 @@ private:
 #endif
 
 	JNIEnv* GetEnv();
+	jclass FindGlobalClass(JNIEnv& env, const char* name) const;
 	void RetrieveMethods(JNIEnv& env);
 	jmethodID RetrieveMethod(JNIEnv& env, const char* name, const char* signature);
 };

@@ -148,8 +148,7 @@ void ClipProcessor::Process(std::deque<std::string>& path, double value) noexcep
 		MediaItem_Take* take = GetActiveTake(item);
 		if (take == nullptr)
 			return;
-		const double ppqPosClipStart = MIDI_GetPPQPosFromProjQN(take, 0);
-		const double ppqPosStart = MIDI_GetPPQPosFromProjQN(take, value) - ppqPosClipStart;
+		const double ppqPosStart = this->GetPPQPosition(project, item, take, value);
 		const int channel = atoi(SafeGet(path, 3));
 
 		if (std::strcmp(noteCmd, "clear") == 0)
@@ -210,6 +209,14 @@ void ClipProcessor::Process(std::deque<std::string>& path, const std::string& va
 		return;
 	}
 
+	if (std::strcmp(cmd, "range") == 0)
+	{
+		const std::vector<std::string> parts = this->SplitString(value, ' ');
+		if (parts.size() == 2)
+			SetRangeOfClip(project, item, std::atof(parts.at(0).c_str()), std::atof(parts.at(1).c_str()));
+		return;
+	}
+
 	if (std::strcmp(cmd, "insertFile") == 0)
 	{
 		InsertMedia(value.c_str(), 3);
@@ -238,10 +245,8 @@ void ClipProcessor::Process(std::deque<std::string>& path, const std::string& va
 		const int channel = std::atoi(SafeGet(parts, 3));
 		const bool isMuted = std::atoi(SafeGet(parts, 4)) > 0;
 
-		// Subtract the start of the clip
-		const double ppqPosClipStart = MIDI_GetPPQPosFromProjQN(take, 0);
-		const double ppqPosStart = MIDI_GetPPQPosFromProjQN(take, pos) - ppqPosClipStart;
-		const double ppqPosEnd = MIDI_GetPPQPosFromProjQN(take, pos + length) - ppqPosClipStart;
+		const double ppqPosStart = this->GetPPQPosition(project, item, take, pos);
+		const double ppqPosEnd = this->GetPPQPosition(project, item, take, pos + length);
 
 		if (std::strcmp(noteCmd, "toggle") == 0)
 		{
@@ -345,6 +350,48 @@ void ClipProcessor::SetNameOfClip(ReaProject* project, MediaItem* item, const st
 
 
 /**
+ * Trim the clip to the given range. The content of the clip keeps its position on the timeline.
+ *
+ * @param project The Reaper project
+ * @param item The media item
+ * @param start The new start in quarter notes relative to the current start of the item
+ * @param end The new end in quarter notes relative to the current start of the item
+ */
+void ClipProcessor::SetRangeOfClip(ReaProject* project, MediaItem* item, double start, double end) noexcept
+{
+	if (start < 0 || end <= start)
+		return;
+
+	const double itemStart = GetMediaItemInfo_Value(item, "D_POSITION");
+	const double itemStartQN = TimeMap2_timeToQN(project, itemStart);
+	const double newStart = start > 0 ? TimeMap2_QNToTime(project, itemStartQN + start) : itemStart;
+	const double newEnd = TimeMap2_QNToTime(project, itemStartQN + end);
+
+	PreventUIRefresh(1);
+
+	if (start > 0)
+	{
+		// Move the content in the opposite direction
+		const int takes = CountTakes(item);
+		for (int i = 0; i < takes; i++)
+		{
+			MediaItem_Take* take = GetTake(item, i);
+			if (take == nullptr)
+				continue;
+			const double offset = (newStart - itemStart) * GetMediaItemTakeInfo_Value(take, "D_PLAYRATE");
+			SetMediaItemTakeInfo_Value(take, "D_STARTOFFS", GetMediaItemTakeInfo_Value(take, "D_STARTOFFS") + offset);
+		}
+		SetMediaItemInfo_Value(item, "D_POSITION", newStart);
+	}
+	SetMediaItemInfo_Value(item, "D_LENGTH", newEnd - newStart);
+
+	UpdateItemInProject(item);
+	Undo_OnStateChange_Item(project, "Set range of clip", item);
+	PreventUIRefresh(-1);
+}
+
+
+/**
  * Transpose all notes in the given media item.
  *
  * @param project The Reaper project
@@ -370,6 +417,9 @@ void ClipProcessor::TransposeClip(ReaProject* project, MediaItem* item, int tran
 				int pitch;
 				MIDI_GetNote(take, n, nullptr, nullptr, nullptr, nullptr, nullptr, &pitch, nullptr);
 				pitch += transpose;
+				// Do not change notes which would leave the valid range
+				if (pitch < 0 || pitch > 127)
+					continue;
 				MIDI_SetNote(take, n, nullptr, nullptr, nullptr, nullptr, nullptr, &pitch, nullptr, nullptr);
 			}
 		}
@@ -522,6 +572,23 @@ bool ClipProcessor::MoveNoteY(ReaProject* project, MediaItem* item, int channel,
 }
 
 
+
+
+/**
+ * Convert a position in a clip to the MIDI ticks of its' source. Both are only identical if the
+ * start of the clip is not trimmed.
+ *
+ * @param project The Reaper project
+ * @param item The media item
+ * @param take The media item take
+ * @param position The position in quarter notes relative to the start of the item
+ * @return The position in MIDI ticks
+ */
+double ClipProcessor::GetPPQPosition(ReaProject* project, MediaItem* item, MediaItem_Take* take, double position) noexcept
+{
+	const double itemStart = TimeMap2_timeToQN(project, GetMediaItemInfo_Value(item, "D_POSITION"));
+	return MIDI_GetPPQPosFromProjQN(take, itemStart + position);
+}
 
 
 /**

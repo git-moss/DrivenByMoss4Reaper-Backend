@@ -29,6 +29,7 @@ OscParser::OscParser(Model& model) :
 	trackProcessor(model),
 	noteRepeatProcessor(model),
 	deviceProcessor(model),
+	instrumentDeviceProcessor(model),
 	eqDeviceProcessor(model),
 	clipProcessor(model),
 	markerProcessor(model),
@@ -58,6 +59,7 @@ OscParser::OscParser(Model& model) :
 		this->processors["track"] = &trackProcessor;
 		this->processors["noterepeat"] = &noteRepeatProcessor;
 		this->processors["device"] = &deviceProcessor;
+		this->processors["primary"] = &instrumentDeviceProcessor;
 		this->processors["eq"] = &eqDeviceProcessor;
 		this->processors["clip"] = &clipProcessor;
 		this->processors["marker"] = &markerProcessor;

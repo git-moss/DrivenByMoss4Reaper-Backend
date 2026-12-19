@@ -1,6 +1,7 @@
 // Copyright (c) 2018-2026 by Jürgen Moßgraber (www.mossgrabers.de)
 // Licensed under LGPLv3 - http://www.gnu.org/licenses/lgpl-3.0.tvaluet
 
+#include "DrivenByMossSurface.h"
 #include "Model.h"
 #include "ReaDebug.h"
 #include "ReaperUtils.h"
@@ -11,7 +12,7 @@
 #endif
 
 // Initialise the static variable
-Model* ReaDebug::model = nullptr;
+std::atomic<Model*> ReaDebug::model{ nullptr };
 
 constexpr const char* DISPLAY_ERROR = "Could not display error message in Reaper.";
 
@@ -43,16 +44,22 @@ ReaDebug::~ReaDebug()
         const char *info = msg.c_str();
         ReaDebug::Log(info);
         
-		if (ReaDebug::model == nullptr)
 		{
-			ShowConsoleMsg(info);
-			return;
+			// Prevents that the model is deleted while it is used
+			const SurfaceAccess surface;
+			Model* currentModel = ReaDebug::model;
+			if (currentModel != nullptr)
+			{
+				currentModel->AddFunction([infoStr = std::string(info)]() noexcept
+					{
+						ShowConsoleMsg(infoStr.c_str());
+					});
+				return;
+			}
 		}
 
-		ReaDebug::model->AddFunction([infoStr = std::string(info)]() noexcept
-			{
-				ShowConsoleMsg(infoStr.c_str());
-			});
+		// Must not be called while the surface is accessed since it might wait for the main thread
+		ShowConsoleMsg(info);
 	}
 	catch (...)
 	{

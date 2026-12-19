@@ -30,11 +30,13 @@ public:
 private:
 	void SetColorOfClip(ReaProject* project, MediaItem* item, const std::string& value) noexcept;
 	void SetNameOfClip(ReaProject* project, MediaItem* item, const std::string& value) noexcept;
+	void SetRangeOfClip(ReaProject* project, MediaItem* item, double start, double end) noexcept;
 	void TransposeClip(ReaProject* project, MediaItem* clip, int transpose) noexcept;
 	void ClearNotes(ReaProject* project, MediaItem* item, int channel, int pitch) noexcept;
 	bool ClearNote(ReaProject* project, MediaItem* item, int channel, int pitch, double position) noexcept;
 	bool ClearNotesAtPosition(ReaProject* project, MediaItem* item, int channel, double position) noexcept;
 	bool MoveNoteY(ReaProject* project, MediaItem* item, int channel, int pitch, int newPitch, double position) noexcept;
+	double GetPPQPosition(ReaProject* project, MediaItem* item, MediaItem_Take* take, double position) noexcept;
 	int GetNoteIndex(MediaItem_Take* take, int channel, int pitch, double position) noexcept;
 };
 

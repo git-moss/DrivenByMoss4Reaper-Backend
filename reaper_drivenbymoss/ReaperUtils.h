@@ -157,7 +157,7 @@ public:
 
 		// Scale the clip region [0..+6] to [0.9912..1]
 		if (dbValue > 0)
-			return VU_CLIP + (dbValue / VU_TOP);
+			return VU_CLIP + (dbValue / VU_TOP) * (1.0 - VU_CLIP);
 
 		// Scale [-60..0] to [0..0.9912]
 		return (dbValue + VU_BOTTOM) / VU_BOTTOM * VU_CLIP;
@@ -203,6 +203,38 @@ public:
 	static double GetCursorPosition(ReaProject* project) noexcept
 	{
 		return (GetPlayStateEx(project) & 1) > 0 ? GetPlayPositionEx(project) : GetCursorPositionEx(project);
+	}
+
+
+	/**
+	 * Convert the index of a track, which counts only the visible tracks, to the index of the track in the project.
+	 *
+	 * @param project A project
+	 * @param dawTrackIndex The index of the track without the hidden tracks
+	 * @return The index of the track in the project or -1 if it does not exist
+	 */
+	static int GetTrackIndex(ReaProject* project, int dawTrackIndex) noexcept
+	{
+		const int count = CountTracks(project);
+		if (dawTrackIndex < 0 || dawTrackIndex >= count)
+			return -1;
+
+		int trackIndex{ 0 };
+		int trackState{};
+		for (int index = 0; index < count; index++)
+		{
+			MediaTrack* mediaTrack = GetTrack(project, index);
+			if (mediaTrack == nullptr)
+				continue;
+			// Ignore track if hidden
+			GetTrackState(mediaTrack, &trackState);
+			if ((trackState & 1024) > 0)
+				continue;
+			if (dawTrackIndex == trackIndex)
+				return index;
+			trackIndex++;
+		}
+		return -1;
 	}
 
 

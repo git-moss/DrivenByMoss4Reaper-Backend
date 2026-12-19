@@ -49,16 +49,19 @@ void Send::CollectData(std::ostringstream& ss, ReaProject* project, MediaTrack* 
 	stream << trackAddress << "send/" << sendIndex << "/";
 	const std::string sendAddress = stream.str();
 
+	// The functions GetTrackSendUIMute and GetTrackSendName index the hardware outputs before the sends
+	const int sendUIIndex = GetTrackNumSends(track, 1) + sendIndex;
+
 	// Is enabled?
-	bool isMuted;
-	GetTrackSendUIMute(track, sendIndex, &isMuted);
+	bool isMuted{ false };
+	GetTrackSendUIMute(track, sendUIIndex, &isMuted);
 	this->enabled = Collectors::CollectIntValue(ss, (sendAddress + "active").c_str(), this->enabled, isMuted ? 0 : 1, dump);
 
 	// Get the name
 	constexpr int LENGTH = 20;
 	char nameNew[LENGTH] = {};
 	DISABLE_WARNING_ARRAY_POINTER_DECAY
-	const bool result = GetTrackSendName(track, sendIndex, nameNew, LENGTH);
+	const bool result = GetTrackSendName(track, sendUIIndex, nameNew, LENGTH);
 	const std::string newName = result ? nameNew : "";
 	this->name = Collectors::CollectStringValue(ss, sendAddress + "name", this->name, newName, dump);
 

@@ -218,6 +218,20 @@ std::unique_ptr<Parameter>& Model::GetMasterFXParameter(const int index)
 
 
 /**
+ * Get the track of which the devices are shown on the controller. This is the pinned track, if any.
+ * Otherwise the selected track.
+ *
+ * @param project The current Reaper project
+ * @return The track or null if no track is pinned or selected
+ */
+MediaTrack* Model::GetDeviceTrack(ReaProject* project) const noexcept
+{
+	const int trackIndex = ReaperUtils::GetTrackIndex(project, this->pinnedTrackIndex);
+	return trackIndex >= 0 ? ::GetTrack(project, trackIndex) : GetSelectedTrack2(project, 0, true);
+}
+
+
+/**
  * Get the index of the device which is selected on the controller.
  */
 int Model::GetDeviceSelection() noexcept
@@ -227,13 +241,13 @@ int Model::GetDeviceSelection() noexcept
 
 
 /**
- * Set the selected device on the selected track, if any.
+ * Set the selected device on the pinned or selected track, if any.
  *
  * @param position The position of the device to select
  */
 void Model::SetDeviceSelection(int position) noexcept
 {
-	MediaTrack* track = GetSelectedTrack2(ReaperUtils::GetProject(), 0, true);
+	MediaTrack* track = this->GetDeviceTrack(ReaperUtils::GetProject());
 	if (track == nullptr)
 	{
 		this->deviceSelected = -1;

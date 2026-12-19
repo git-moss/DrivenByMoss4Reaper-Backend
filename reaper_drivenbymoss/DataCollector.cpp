@@ -54,11 +54,7 @@ std::string DataCollector::CollectData(const bool& dump, ActionProcessor& action
 
 	ReaProject* project = ReaperUtils::GetProject();
 
-	MediaTrack* track{ nullptr };
-	if (this->model.pinnedTrackIndex >= 0 && this->model.pinnedTrackIndex < CountTracks(project))
-		track = GetTrack(project, this->model.pinnedTrackIndex);
-	else
-		track = GetSelectedTrack2(project, 0, true);
+	MediaTrack* track = this->model.GetDeviceTrack(project);
 	const bool hasTrackChanged = selectedTrack != track;
 	selectedTrack = track;
 
@@ -126,6 +122,8 @@ void DataCollector::CollectProjectData(std::ostringstream& ss, ReaProject* proje
  */
 void DataCollector::CollectTransportData(std::ostringstream& ss, ReaProject* project, const bool& dump)
 {
+	const std::streamsize defaultPrecision = ss.precision(POSITION_PRECISION);
+
 	// Transport states
 	const int playState = GetPlayStateEx(project);
 	this->play = Collectors::CollectIntValue(ss, "/play", this->play, (playState & 1) > 0, dump);
@@ -212,6 +210,8 @@ void DataCollector::CollectTransportData(std::ostringstream& ss, ReaProject* pro
 
 	// The currently visible number of pixels per seconds in the arranger
 	this->visiblePixelsPerSecond = Collectors::CollectDoubleValue(ss, "/time/hzoom", this->visiblePixelsPerSecond, GetHZoomLevel(), dump);
+
+	ss.precision(defaultPrecision);
 }
 
 
@@ -251,9 +251,18 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 				{
 					if (deviceIndex != fxIndex || mediaTrack != track)
 						this->model.SetDeviceSelection(fxIndex);
+					int touchedTrackIndex;
+					int touchedItemIndex;
+					int touchedTakeIndex;
+					int touchedFxIndex;
 					int paramIndex;
-					if (GetTouchedOrFocusedFX(0, &trackIndex, nullptr, nullptr, nullptr, &paramIndex))
+					if (GetTouchedOrFocusedFX(0, &touchedTrackIndex, &touchedItemIndex, &touchedTakeIndex, &touchedFxIndex, &paramIndex))
+					{
+						// Ignore the parameter if it belongs to a different device
+						if (touchedTrackIndex != trackIndex || touchedItemIndex != -1 || touchedFxIndex != fxIndex)
+							paramIndex = -1;
 						this->touchedParam = Collectors::CollectIntValue(ss, "/device/touchedParam", this->touchedParam, paramIndex, dump);
+					}
 				}
 			}
 		}
@@ -318,6 +327,8 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 	this->instrumentExists = Collectors::CollectIntValue(ss, "/primary/exists", this->instrumentExists, instrumentExistsNew, dump);
 	this->instrumentPosition = Collectors::CollectIntValue(ss, "/primary/position", this->instrumentPosition, instrumentIndex, dump);
 	const bool result = instrumentExistsNew && TrackFX_GetFXName(track, instrumentIndex, strBufferPointer, LENGTH);
+	this->instrumentWindow = Collectors::CollectIntValue(ss, "/primary/window", this->instrumentWindow, instrumentExistsNew && TrackFX_GetOpen(track, instrumentIndex) ? 1 : 0, dump);
+	this->instrumentBypass = Collectors::CollectIntValue(ss, "/primary/bypass", this->instrumentBypass, instrumentExistsNew && TrackFX_GetEnabled(track, instrumentIndex) ? 0 : 1, dump);
 	this->instrumentName = Collectors::CollectStringValue(ss, "/primary/name", this->instrumentName, result ? strBuffer : "", dump);
 
 	const int instParamCount = this->instrumentExists ? TrackFX_GetNumParams(track, instrumentIndex) : 0;
@@ -331,6 +342,8 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 
 	const int eqIndex = TrackFX_GetEQ(track, false);
 	this->eqExists = Collectors::CollectIntValue(ss, "/eq/exists", this->eqExists, eqIndex >= 0, dump);
+	this->eqWindow = Collectors::CollectIntValue(ss, "/eq/window", this->eqWindow, eqIndex >= 0 && TrackFX_GetOpen(track, eqIndex) ? 1 : 0, dump);
+	this->eqBypass = Collectors::CollectIntValue(ss, "/eq/bypass", this->eqBypass, eqIndex >= 0 && TrackFX_GetEnabled(track, eqIndex) ? 0 : 1, dump);
 	const int eqParamCount = TrackFX_GetNumParams(track, eqIndex);
 	this->model.eqParamCount = Collectors::CollectIntValue(ss, "/eq/param/count", this->model.eqParamCount, eqParamCount, dump);
 
@@ -455,6 +468,7 @@ std::string DataCollector::CollectPlayingNotes(ReaProject* project, MediaTrack* 
 	double musicalEnd{ -1 };
 
 	std::ostringstream notes;
+	notes.precision(POSITION_PRECISION);
 
 	for (int i = 0; i < noteCount; ++i)
 	{
@@ -577,9 +591,11 @@ void DataCollector::CollectClipData(std::ostringstream& ss, ReaProject* project,
 	std::string newNotes = this->CollectClipNotes(project, item);
 	this->notesStr = Collectors::CollectStringValue(ss, "/clip/notes", this->notesStr, newNotes, dump);
 
+	const std::streamsize defaultPrecision = ss.precision(POSITION_PRECISION);
 	this->clipMusicalStart = Collectors::CollectDoubleValue(ss, "/clip/start", this->clipMusicalStart, musicalStart, dump);
 	this->clipMusicalEnd = Collectors::CollectDoubleValue(ss, "/clip/end", this->clipMusicalEnd, musicalEnd, dump);
 	this->clipMusicalPlayPosition = Collectors::CollectDoubleValue(ss, "/clip/playposition", this->clipMusicalPlayPosition, musicalPlayPosition, dump);
+	ss.precision(defaultPrecision);
 
 	this->clipLoopIsEnabled = Collectors::CollectIntValue(ss, "/clip/loop", this->clipLoopIsEnabled, loopIsEnabled, dump);
 
@@ -614,7 +630,10 @@ std::string DataCollector::CollectClipNotes(ReaProject* project, MediaItem* item
 	constexpr int HASH_LENGTH = 16;
 	std::string nhash(HASH_LENGTH, 0);
 	char* nhashPointer = &*nhash.begin();
-	if (!MIDI_GetHash(take, true, nhashPointer, HASH_LENGTH) || this->noteHash.compare(nhash) == 0)
+	const bool hasHash = MIDI_GetHash(take, true, nhashPointer, HASH_LENGTH);
+	// The hash does not change if the start of the clip is trimmed but the note positions do
+	nhash += std::to_string(GetMediaItemTakeInfo_Value(take, "D_STARTOFFS"));
+	if (!hasHash || this->noteHash.compare(nhash) == 0)
 		return this->notesStr;
 	this->noteHash = nhash;
 
@@ -631,23 +650,17 @@ std::string DataCollector::CollectClipNotes(ReaProject* project, MediaItem* item
 	double endppqpos{ -1 };
 	double musicalStart{ -1 };
 	double musicalEnd{ -1 };
-	double bpm{};
 	std::ostringstream notes;
-	const double pos = GetMediaItemInfo_Value(item, "D_POSITION");
+	notes.precision(POSITION_PRECISION);
+	const double itemStart = TimeMap2_timeToQN(project, GetMediaItemInfo_Value(item, "D_POSITION"));
 
 	for (int i = 0; i < noteCount; ++i)
 	{
 		MIDI_GetNote(take, i, &isSelected, &isMuted, &startppqpos, &endppqpos, &channel, &pitch, &velocity);
 
-		musicalStart = MIDI_GetProjTimeFromPPQPos(take, startppqpos);
-		musicalEnd = MIDI_GetProjTimeFromPPQPos(take, endppqpos);
-		musicalStart -= pos;
-		musicalEnd -= pos;
-
-		TimeMap_GetTimeSigAtTime(project, startppqpos, nullptr, nullptr, &bpm);
-		musicalStart = bpm * musicalStart / 60.0;
-		TimeMap_GetTimeSigAtTime(project, endppqpos, nullptr, nullptr, &bpm);
-		musicalEnd = bpm * musicalEnd / 60.0;
+		// Quarter notes relative to the start of the item, respects tempo changes
+		musicalStart = TimeMap2_timeToQN(project, MIDI_GetProjTimeFromPPQPos(take, startppqpos)) - itemStart;
+		musicalEnd = TimeMap2_timeToQN(project, MIDI_GetProjTimeFromPPQPos(take, endppqpos)) - itemStart;
 		notes << (isSelected ? 1 : 0) << ":" << (isMuted ? 1 : 0) << ":" << musicalStart << ":" << musicalEnd << ":" << channel << ":" << pitch << ":" << velocity << ";";
 	}
 	return notes.str().c_str();
@@ -715,8 +728,9 @@ void DataCollector::CollectSessionData(std::ostringstream& ss, ReaProject* proje
 {
 	// Only collect clip data if document has changed
 	const int state = GetProjectStateChangeCount(project);
-	if (this->projectState == state)
+	if (!dump && this->sessionProject == project && this->projectState == state)
 		return;
+	this->sessionProject = project;
 	this->projectState = state;
 
 	std::ostringstream clipStr;
@@ -914,6 +928,7 @@ void DataCollector::DelayUpdate(std::string processor)
  */
 void DataCollector::EnableUpdate(std::string processor, bool enable)
 {
+	const std::lock_guard<std::mutex> lock(this->delayMutex);
 	this->disableUpdateMap[processor] = !enable;
 }
 
@@ -926,8 +941,11 @@ void DataCollector::EnableUpdate(std::string processor, bool enable)
  */
 bool DataCollector::IsActive(std::string processor)
 {
-	if (this->disableUpdateMap[processor])
-		return false;
+	{
+		const std::lock_guard<std::mutex> lock(this->delayMutex);
+		if (this->disableUpdateMap[processor])
+			return false;
+	}
 	return this->CheckDelay(processor);
 }
 

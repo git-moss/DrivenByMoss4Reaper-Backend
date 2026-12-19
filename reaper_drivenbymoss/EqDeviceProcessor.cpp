@@ -19,7 +19,7 @@ EqDeviceProcessor::EqDeviceProcessor(Model& aModel) : DeviceProcessor(aModel)
 /** {@inheritDoc} */
 int EqDeviceProcessor::GetDeviceSelection() noexcept
 {
-	MediaTrack* track = GetSelectedTrack2(ReaperUtils::GetProject(), 0, true);
+	MediaTrack* track = this->model.GetDeviceTrack(ReaperUtils::GetProject());
 	if (track == nullptr)
 		return -1;
 	return TrackFX_GetEQ(track, false);
@@ -35,7 +35,7 @@ void EqDeviceProcessor::Process(std::deque<std::string>& path) noexcept
 
 	if (std::strcmp(part, "add") == 0)
 	{
-		MediaTrack* track = GetSelectedTrack2(ReaperUtils::GetProject(), 0, true);
+		MediaTrack* track = this->model.GetDeviceTrack(ReaperUtils::GetProject());
 		if (track != nullptr)
 			TrackFX_GetEQ(track, true);
 		return;
@@ -52,7 +52,7 @@ void EqDeviceProcessor::Process(std::deque<std::string>& path, const std::string
 		return;
 	const char* part = SafeGet(path, 0);
 
-	MediaTrack* track = GetSelectedTrack2(ReaperUtils::GetProject(), 0, true);
+	MediaTrack* track = this->model.GetDeviceTrack(ReaperUtils::GetProject());
 	if (track == nullptr)
 		return;
 

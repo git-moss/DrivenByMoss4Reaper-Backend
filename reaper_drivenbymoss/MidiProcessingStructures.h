@@ -106,6 +106,10 @@ struct DeviceNoteData
 
         for (size_t noteIdx = 0; noteIdx < MAX_NOTE_INPUTS; ++noteIdx)
         {
+            // Remove the matches of the previous filters
+            for (auto& statusMatch : this->filterMatch[noteIdx])
+                statusMatch.fill(false);
+
             const auto& noteData = noteInputs[noteIdx];
             for (const auto& filter : noteData.filters)
             {

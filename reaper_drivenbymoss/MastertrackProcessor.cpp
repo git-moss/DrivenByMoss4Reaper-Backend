@@ -5,8 +5,6 @@
 #include "ReaperUtils.h"
 #include "DrivenByMossSurface.h"
 
-extern DrivenByMossSurface* surfaceInstance;
-
 
 /**
 * Constructor.
