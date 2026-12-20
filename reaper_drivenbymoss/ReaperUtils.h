@@ -195,6 +195,21 @@ public:
 
 
 	/**
+	 * Check if the automation of a track is active, respects the global automation override.
+	 *
+	 * @param track The track
+	 * @return True if the values of the envelopes need to be used
+	 */
+	static bool IsAutomationActive(MediaTrack* track) noexcept
+	{
+		int mode = GetGlobalAutomationOverride();
+		if (mode == -1)
+			mode = static_cast<int> (GetMediaTrackInfo_Value(track, "I_AUTOMODE"));
+		return mode > 0 && mode < 6;
+	}
+
+
+	/**
 	 * Get the current positon of the play cursor on the timeline.
 	 *
 	 * @param project A project
@@ -232,6 +247,35 @@ public:
 				continue;
 			if (dawTrackIndex == trackIndex)
 				return index;
+			trackIndex++;
+		}
+		return -1;
+	}
+
+
+	/**
+	 * Get the index of a track which counts only the visible tracks. This is the opposite of GetTrackIndex.
+	 *
+	 * @param project A project
+	 * @param track The track
+	 * @return The index of the track without the hidden tracks or -1 if it does not exist or is hidden
+	 */
+	static int GetVisibleTrackIndex(ReaProject* project, const MediaTrack* track) noexcept
+	{
+		const int count = CountTracks(project);
+		int trackIndex{ 0 };
+		int trackState{};
+		for (int index = 0; index < count; index++)
+		{
+			MediaTrack* mediaTrack = GetTrack(project, index);
+			if (mediaTrack == nullptr)
+				continue;
+			// Ignore track if hidden
+			GetTrackState(mediaTrack, &trackState);
+			if ((trackState & 1024) > 0)
+				continue;
+			if (mediaTrack == track)
+				return trackIndex;
 			trackIndex++;
 		}
 		return -1;

@@ -7,7 +7,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
-#include <regex>
+#include <memory>
 
 #include "ReaperUtils.h"
 #include "Send.h"
@@ -19,9 +19,7 @@
 class Track
 {
 public:
-	static const int NAME_LENGTH{ 20 };
-	static const std::regex LOCK_PATTERN;
-	static const std::regex INPUT_QUANTIZE_PATTERN;
+	static const int NAME_LENGTH{ 256 };
 
 	int exists{ 0 };
 	int number{ 0 };
@@ -69,9 +67,6 @@ private:
 	int sendCount{ 0 };
 	std::vector<std::unique_ptr<Send>> sends;
 	std::mutex sendlock;
-
-
-	bool ShouldAddEnvelope(MediaTrack* track) const noexcept;
 };
 
 #endif /* _DBM_TRACK_H_ */

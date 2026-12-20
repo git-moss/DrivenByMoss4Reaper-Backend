@@ -5,6 +5,7 @@
 
 #define REAPERAPI_IMPLEMENT
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -24,6 +25,10 @@
 #include "ReaDebug.h"
 #include "StringUtils.h"
 
+// The minimum required version of Reaper
+constexpr int REQUIRED_MAJOR_VERSION{ 7 };
+constexpr int REQUIRED_MINOR_VERSION{ 55 };
+
 midi_Input* (*GetMidiInput)(int idx);
 midi_Output* (*GetMidiOutput)(int idx);
 
@@ -40,7 +45,6 @@ std::unique_ptr <JvmManager> jvmManager;
 
 // MIDI port handling
 using DeviceSet = std::set<int>;
-DeviceSet activeMidiOutputs;
 // Atomic shared snapshot since it is read from the audio thread (lock-free access)
 std::shared_ptr<DeviceSet> activeMidiInputs = std::make_shared<DeviceSet>();
 std::mutex activeMidiMutex; // only needed for writes, not reads
@@ -405,14 +409,9 @@ static jboolean OpenMidiInputCPP(JNIEnv* env, jobject object, jint deviceID)
  */
 static jboolean OpenMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID)
 {
+	// Reaper has already opened the output, only check if it exists
 	const int id = gsl::narrow_cast<int>(deviceID);
-	if (id >= 0 && id < GetNumMIDIOutputs())
-	{
-		const std::lock_guard<std::mutex> lock(activeMidiMutex);
-		activeMidiOutputs.insert(deviceID);
-		return JNI_TRUE;
-	}
-	return JNI_FALSE;
+	return id >= 0 && id < GetNumMIDIOutputs() ? JNI_TRUE : JNI_FALSE;
 }
 
 
@@ -438,8 +437,7 @@ static void CloseMidiInputCPP(JNIEnv* env, jobject object, jint deviceID)
  */
 static void CloseMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID)
 {
-	const std::lock_guard<std::mutex> lock(activeMidiMutex);
-	activeMidiOutputs.erase(deviceID);
+	// Not used, the output is managed by Reaper
 }
 
 
@@ -1082,6 +1080,53 @@ static bool RegisterAccelerator(gaccel_register_t& accelerator, const reaper_plu
 }
 
 
+/**
+ * Load the functions of the Reaper API and check that all required ones are available.
+ *
+ * @param rec The plugin info provided by Reaper
+ * @return True if all required functions are available
+ */
+static bool LoadReaperFunctions(const reaper_plugin_info_t* rec)
+{
+	// False positive, null check is already done by the caller
+	DISABLE_WARNING_DANGLING_POINTER
+	const int numMissing = REAPERAPI_LoadAPI(rec->GetFunc);
+
+	if (numMissing > 0)
+	{
+		int majorVersion{ 0 };
+		int minorVersion{ 0 };
+		const char* version = GetAppVersion == nullptr ? nullptr : GetAppVersion();
+		if (version != nullptr)
+			std::sscanf(version, "%d.%d", &majorVersion, &minorVersion);
+
+		if (majorVersion < REQUIRED_MAJOR_VERSION || (majorVersion == REQUIRED_MAJOR_VERSION && minorVersion < REQUIRED_MINOR_VERSION))
+		{
+			if (ShowConsoleMsg != nullptr)
+				ReaDebug() << "Requires Reaper " << REQUIRED_MAJOR_VERSION << "." << REQUIRED_MINOR_VERSION << " or later. The extension is not loaded.";
+			return false;
+		}
+
+		ReaDebug::Log("DrivenByMoss: Some functions of the Reaper API are not available: " + std::to_string(numMissing) + "\n");
+	}
+
+	// Make undocumented GetMidiInput and GetMidiOutput functions available
+	GetMidiInput = (midi_Input * (*)(int))rec->GetFunc("GetMidiInput");
+	if (!GetMidiInput)
+	{
+		ReaDebug() << "GetMidiInput is not available.";
+		return false;
+	}
+	GetMidiOutput = (midi_Output * (*)(int))rec->GetFunc("GetMidiOutput");
+	if (!GetMidiOutput)
+	{
+		ReaDebug() << "GetMidiOutput is not available.";
+		return false;
+	}
+	return true;
+}
+
+
 // Must be extern to be exported from the DLL
 extern "C"
 {
@@ -1105,9 +1150,8 @@ extern "C"
 		if (rec->caller_version != REAPER_PLUGIN_VERSION || rec->GetFunc == nullptr)
 			return 0;
 
-		// False positive, null check above is not detected
-		DISABLE_WARNING_DANGLING_POINTER
-		REAPERAPI_LoadAPI(rec->GetFunc);
+		if (!LoadReaperFunctions(rec))
+			return 0;
 
 		// Register extension
 		const int result = rec->Register("csurf", &drivenbymoss_reg);
@@ -1116,6 +1160,8 @@ extern "C"
 			ReaDebug() << "Could not instantiate DrivenByMoss surfaceInstance extension.";
 			return 0;
 		}
+
+		// Note: Do not return 0 from here on. Reaper would unload the library but still call the registered functions
 
 		// Register the shutdown callback
 		plugin_register("atexit", (void*)OnExit);
@@ -1132,21 +1178,6 @@ extern "C"
 		if (!rec->Register("hookcommand", (void*)HookCommandProc))
 		{
 			ReaDebug() << "Could not register DrivenByMoss action callback.";
-			return 0;
-		}
-
-		// Make undocumented GetMidiInput and GetMidiOutput functions available
-		GetMidiInput = (midi_Input * (*)(int))rec->GetFunc("GetMidiInput");
-		if (!GetMidiInput)
-		{
-			ReaDebug() << "GetMidiInput is not available.";
-			return 0;
-		}
-		GetMidiOutput = (midi_Output * (*)(int))rec->GetFunc("GetMidiOutput");
-		if (!GetMidiOutput)
-		{
-			ReaDebug() << "GetMidiOutput is not available.";
-			return 0;
 		}
 
 		// Register audio hook
@@ -1159,8 +1190,7 @@ extern "C"
 		const int hookResult = Audio_RegHardwareHook(true, &audioHook);
 		if (!hookResult)
 		{
-			ReaDebug() << "AudioHook could not be registered!.";
-			return 0;
+			ReaDebug() << "AudioHook could not be registered! Controllers will not work.";
 		}
 
 		return 1;

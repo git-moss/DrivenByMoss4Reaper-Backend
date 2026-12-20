@@ -31,6 +31,21 @@ void TrackProcessor::Process(std::deque<std::string>& path) noexcept
 		return;
 
 	ReaProject* project = ReaperUtils::GetProject();
+	const char* cmd = SafeGet(path, 1);
+
+	// These do not use the given track index since the pinned track might have already been moved
+	if (std::strcmp(cmd, "movePinnedPrev") == 0)
+	{
+		MovePinnedTrack(project, false);
+		return;
+	}
+
+	if (std::strcmp(cmd, "movePinnedNext") == 0)
+	{
+		MovePinnedTrack(project, true);
+		return;
+	}
+
 	const char* param = SafeGet(path, 0);
 	const int dawIndex = atoi(param);
 	int trackIndex = GetTrackIndex(project, dawIndex);
@@ -38,13 +53,11 @@ void TrackProcessor::Process(std::deque<std::string>& path) noexcept
 	if (!track)
 		return;
 
-	const char* cmd = SafeGet(path, 1);
-
 	if (std::strcmp(cmd, "scrollto") == 0)
 	{
 		SetOnlyTrackSelected(track);
 		ScrollTrackIntoView(track);
-		this->model.deviceSelected = 0;
+		this->model.ResetDeviceSelection();
 		return;
 	}
 
@@ -117,7 +130,7 @@ void TrackProcessor::Process(std::deque<std::string>& path) noexcept
 		if (path.size() < 4)
 			return;
 		const int clipIndex = atoi(SafeGet(path, 2));
-		MediaItem* item = GetTrackMediaItem(track, clipIndex);
+		MediaItem* item = this->GetClip(track, clipIndex);
 		if (item == nullptr)
 			return;
 
@@ -200,8 +213,8 @@ void TrackProcessor::Process(std::deque<std::string>& path, int value)
 		SetOnlyTrackSelected(track);
 		ScrollTrackIntoView(track);
 		const int deviceCount = TrackFX_GetCount(this->model.GetDeviceTrack(project));
-		if (this->model.deviceSelected >= deviceCount)
-			this->model.deviceSelected = 0;
+		if (this->model.GetDeviceSelection() >= deviceCount)
+			this->model.ResetDeviceSelection();
 		return;
 	}
 
@@ -213,8 +226,8 @@ void TrackProcessor::Process(std::deque<std::string>& path, int value)
 		{
 			ScrollTrackIntoView(track);
 			const int deviceCount = TrackFX_GetCount(this->model.GetDeviceTrack(project));
-			if (this->model.deviceSelected >= deviceCount)
-				this->model.deviceSelected = 0;
+			if (this->model.GetDeviceSelection() >= deviceCount)
+				this->model.ResetDeviceSelection();
 		}
 		return;
 	}
@@ -234,7 +247,7 @@ void TrackProcessor::Process(std::deque<std::string>& path, int value)
 
 	if (std::strcmp(cmd, "active") == 0)
 	{
-		SetIsActivated(project, value > 0);
+		SetIsActivated(project, track, value > 0);
 		return;
 	}
 
@@ -362,25 +375,8 @@ void TrackProcessor::Process(std::deque<std::string>& path, double value)
 
 	if (std::strcmp(cmd, "inQuantResolution") == 0)
 	{
-		if (value < 0 || value > 1)
-			return;
-
-		if (ReaperUtils::areEqual (value, 0))
-		{
-			Main_OnCommandEx(DISABLE_MIDI_INPUT_QUANTIZE, 0, project);
-		}
-		else
-		{
-			Main_OnCommandEx(ENABLE_MIDI_INPUT_QUANTIZE, 0, project);
-			if (ReaperUtils::areEqual (value, 1))
-				Main_OnCommandEx(SET_MIDI_INPUT_QUANTIZE_1_4, 0, project);
-			else if (ReaperUtils::areEqual (value, 0.5))
-				Main_OnCommandEx(SET_MIDI_INPUT_QUANTIZE_1_8, 0, project);
-			else if (ReaperUtils::areEqual (value, 0.25))
-				Main_OnCommandEx(SET_MIDI_INPUT_QUANTIZE_1_16, 0, project);
-			else if (ReaperUtils::areEqual (value, 0.125))
-				Main_OnCommandEx(SET_MIDI_INPUT_QUANTIZE_1_32, 0, project);
-		}
+		if (value >= 0 && value <= 1)
+			SetInputQuantization(project, track, value);
 		return;
 	}
 
@@ -448,7 +444,7 @@ void TrackProcessor::Process(std::deque<std::string>& path, const std::string& v
 		if (path.size() < 4)
 			return;
 		const int clipIndex = atoi(SafeGet(path, 2));
-		MediaItem* item = GetTrackMediaItem(track, clipIndex);
+		MediaItem* item = this->GetClip(track, clipIndex);
 		if (item == nullptr)
 			return;
 
@@ -652,29 +648,151 @@ void TrackProcessor::SetColorOfTrack(ReaProject* project, MediaTrack* track, con
 }
 
 
-void TrackProcessor::SetIsActivated(ReaProject* project, bool enable) noexcept
+void TrackProcessor::SetIsActivated(ReaProject* project, MediaTrack* track, bool enable) noexcept
 {
 	Undo_BeginBlock2(project);
 	if (enable)
 	{
-		Main_OnCommandEx(UNLOCK_TRACK_CONTROLS, 0, project);
-		Main_OnCommandEx(SET_ALL_FX_ONLINE, 0, project);
-		Main_OnCommandEx(UNMUTE_TRACKS, 0, project);
+		ExecuteActionsOnTrack(project, track, { UNLOCK_TRACK_CONTROLS, SET_ALL_FX_ONLINE, UNMUTE_TRACKS });
 		Undo_EndBlock2(project, "Enable track", UNDO_STATE_ALL);
 	}
 	else
 	{
-		Main_OnCommandEx(MUTE_TRACKS, 0, project);
-		Main_OnCommandEx(SET_ALL_FX_OFFLINE, 0, project);
-		Main_OnCommandEx(LOCK_TRACK_CONTROLS, 0, project);
+		ExecuteActionsOnTrack(project, track, { MUTE_TRACKS, SET_ALL_FX_OFFLINE, LOCK_TRACK_CONTROLS });
 		Undo_EndBlock2(project, "Disable track", UNDO_STATE_ALL);
 	}
+}
+
+
+/**
+ * Set the MIDI input quantization of a track.
+ *
+ * @param project The Reaper project
+ * @param track The track
+ * @param resolution The resolution in quarter notes, 0 to turn it off
+ */
+void TrackProcessor::SetInputQuantization(ReaProject* project, MediaTrack* track, double resolution) noexcept
+{
+	Undo_BeginBlock2(project);
+	if (ReaperUtils::areEqual(resolution, 0))
+		ExecuteActionsOnTrack(project, track, { DISABLE_MIDI_INPUT_QUANTIZE });
+	else if (ReaperUtils::areEqual(resolution, 1))
+		ExecuteActionsOnTrack(project, track, { ENABLE_MIDI_INPUT_QUANTIZE, SET_MIDI_INPUT_QUANTIZE_1_4 });
+	else if (ReaperUtils::areEqual(resolution, 0.5))
+		ExecuteActionsOnTrack(project, track, { ENABLE_MIDI_INPUT_QUANTIZE, SET_MIDI_INPUT_QUANTIZE_1_8 });
+	else if (ReaperUtils::areEqual(resolution, 0.25))
+		ExecuteActionsOnTrack(project, track, { ENABLE_MIDI_INPUT_QUANTIZE, SET_MIDI_INPUT_QUANTIZE_1_16 });
+	else if (ReaperUtils::areEqual(resolution, 0.125))
+		ExecuteActionsOnTrack(project, track, { ENABLE_MIDI_INPUT_QUANTIZE, SET_MIDI_INPUT_QUANTIZE_1_32 });
+	else
+		ExecuteActionsOnTrack(project, track, { ENABLE_MIDI_INPUT_QUANTIZE });
+	Undo_EndBlock2(project, "Set track input quantization", UNDO_STATE_ALL);
+}
+
+
+/**
+ * Move the pinned track by one position. The selection is not changed and the track stays pinned.
+ *
+ * @param project The Reaper project
+ * @param moveNext True to move the track to the next position otherwise to the previous one
+ */
+void TrackProcessor::MovePinnedTrack(ReaProject* project, bool moveNext) noexcept
+{
+	const int trackIndex = GetTrackIndex(project, this->model.pinnedTrackIndex);
+	if (trackIndex < 0 || (trackIndex == 0 && !moveNext))
+		return;
+	MediaTrack* track = GetTrack(project, trackIndex);
+	if (track == nullptr)
+		return;
+
+	Undo_BeginBlock2(project);
+	ExecuteOnTrack(project, track, [trackIndex, moveNext]()
+		{
+			ReorderSelectedTracks(moveNext ? trackIndex + 2 : trackIndex - 1, 0);
+		});
+	UpdateArrange();
+	Undo_EndBlock2(project, "Move track", UNDO_STATE_ALL);
+
+	this->model.pinnedTrackIndex = ReaperUtils::GetVisibleTrackIndex(project, track);
+}
+
+
+/**
+ * Execute actions, which work on the selected tracks, only on the given track.
+ *
+ * @param project The Reaper project
+ * @param track The track
+ * @param actions The IDs of the actions to execute
+ */
+void TrackProcessor::ExecuteActionsOnTrack(ReaProject* project, MediaTrack* track, const std::vector<int>& actions) noexcept
+{
+	ExecuteOnTrack(project, track, [project, &actions]()
+		{
+			for (const int action : actions)
+				Main_OnCommandEx(action, 0, project);
+		});
+}
+
+
+/**
+ * Execute a function, which works on the selected tracks, only on the given track. The current track
+ * selection is restored afterwards.
+ *
+ * @param project The Reaper project
+ * @param track The track
+ * @param f The function to execute
+ */
+void TrackProcessor::ExecuteOnTrack(ReaProject* project, MediaTrack* track, const std::function<void(void)>& f) noexcept
+{
+	PreventUIRefresh(1);
+
+	std::vector<MediaTrack*> selectedTracks;
+	const int count = CountSelectedTracks2(project, true);
+	for (int i = 0; i < count; i++)
+		selectedTracks.push_back(GetSelectedTrack2(project, i, true));
+
+	SetOnlyTrackSelected(track);
+	f();
+
+	SetTrackSelected(track, false);
+	for (MediaTrack* selectedTrack : selectedTracks)
+		SetTrackSelected(selectedTrack, true);
+
+	PreventUIRefresh(-1);
 }
 
 
 int TrackProcessor::GetTrackIndex(ReaProject* project, int dawTrackIndex) const noexcept
 {
 	return ReaperUtils::GetTrackIndex(project, dawTrackIndex);
+}
+
+
+/**
+ * Get a clip of a track. Items without an active take (e.g. empty items) are not counted since they are
+ * also not sent as clips, see DataCollector::CollectSessionData.
+ *
+ * @param track The track
+ * @param clipIndex The index of the clip
+ * @return The media item or null if it does not exist
+ */
+MediaItem* TrackProcessor::GetClip(MediaTrack* track, int clipIndex) const noexcept
+{
+	if (clipIndex < 0)
+		return nullptr;
+
+	int index{ 0 };
+	const int count = CountTrackMediaItems(track);
+	for (int i = 0; i < count; i++)
+	{
+		MediaItem* item = GetTrackMediaItem(track, i);
+		if (item == nullptr || GetActiveTake(item) == nullptr)
+			continue;
+		if (index == clipIndex)
+			return item;
+		index++;
+	}
+	return nullptr;
 }
 
 

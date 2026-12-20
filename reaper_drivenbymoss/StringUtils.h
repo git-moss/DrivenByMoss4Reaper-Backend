@@ -8,6 +8,13 @@
 
 std::wstring stringToWs(const std::string& src);
 
+#ifdef _WIN32
+/**
+ * Convert an UTF-8 string, e.g. a path returned from the Reaper API, to a wide string.
+ */
+std::wstring utf8ToWs(const std::string& src);
+#endif
+
 /**
  * Convert a string to a wide string.
  */

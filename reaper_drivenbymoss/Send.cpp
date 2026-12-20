@@ -58,7 +58,7 @@ void Send::CollectData(std::ostringstream& ss, ReaProject* project, MediaTrack* 
 	this->enabled = Collectors::CollectIntValue(ss, (sendAddress + "active").c_str(), this->enabled, isMuted ? 0 : 1, dump);
 
 	// Get the name
-	constexpr int LENGTH = 20;
+	constexpr int LENGTH = 256;
 	char nameNew[LENGTH] = {};
 	DISABLE_WARNING_ARRAY_POINTER_DECAY
 	const bool result = GetTrackSendName(track, sendUIIndex, nameNew, LENGTH);
@@ -85,7 +85,7 @@ void Send::CollectData(std::ostringstream& ss, ReaProject* project, MediaTrack* 
 double Send::GetSendVolume(MediaTrack* track, int sendCounter, double position) const noexcept
 {
 	const char* sendType = "<VOLENV";
-	if (GetMediaTrackInfo_Value(track, "I_AUTOMODE") > 0)
+	if (ReaperUtils::IsAutomationActive(track))
 	{
 		DISABLE_WARNING_NO_C_STYLE_CONVERSION
 		TrackEnvelope* envelope = static_cast<TrackEnvelope*> (GetSetTrackSendInfo(track, 0, sendCounter, "P_ENV", (void*)sendType));

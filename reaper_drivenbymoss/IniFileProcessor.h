@@ -21,9 +21,6 @@ public:
 	void Process(std::deque<std::string>& path, const std::string& value) noexcept  override {};
 	void Process(std::deque<std::string>& path, const std::vector<std::string>& values) noexcept override {};
 	void Process(std::deque<std::string>& path, double value) noexcept override {};
-
-private:
-	const std::string GetIniName() const;
 };
 
 #endif /* _DBM_INIFILEPROCESSOR_H_ */

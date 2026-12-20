@@ -23,8 +23,8 @@ public:
 
 	Parameter(const char* prefixPath, const int index) noexcept;
 
-	void CollectData(std::ostringstream &ss, MediaTrack *track, const int& deviceIndex, const bool &dump);
-	void CollectData(std::ostringstream& ss, MediaTrack* track, const int& deviceIndex, const int& paramIndex, const bool& dump);
+	void CollectData(std::ostringstream& ss, MediaTrack* track, const int& deviceIndex, const GUID* deviceID, const bool& slowUpdate, const bool& dump);
+	void CollectData(std::ostringstream& ss, MediaTrack* track, const int& deviceIndex, const int& paramIndex, const GUID* deviceID, const bool& slowUpdate, const bool& dump);
 	void ClearData(std::ostringstream& ss, const bool& dump);
 
 private:
@@ -33,6 +33,7 @@ private:
 	// The parameter which was read on the last call
 	MediaTrack* currentTrack{ nullptr };
 	int currentDeviceIndex{ -1 };
+	GUID currentDeviceID{};
 	int currentParamIndex{ -1 };
 
 	std::string addressName;

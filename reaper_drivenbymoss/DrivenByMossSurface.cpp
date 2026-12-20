@@ -138,9 +138,39 @@ void DrivenByMossSurface::Run()
 	if (!this->updateModel)
 		return;
 
-	std::string data = this->CollectData(this->model.ShouldDump());
-	if (data.length() > 0)
-		this->jvmManager.get()->UpdateModel(data);
+	try
+	{
+		const std::string data = this->CollectData(this->model.ShouldDump());
+		if (data.length() > 0)
+			this->jvmManager->UpdateModel(data);
+		this->hasCollectError = false;
+	}
+	catch (const std::exception& ex)
+	{
+		this->HandleCollectError(ex.what());
+	}
+	catch (...)
+	{
+		this->HandleCollectError("Unknown error.");
+	}
+}
+
+
+/**
+ * Handle an error which happened while collecting the data.
+ *
+ * @param message The error message
+ */
+void DrivenByMossSurface::HandleCollectError(const char* message)
+{
+	// The already collected changes are lost, therefore send all data with the next update
+	this->model.SetDump();
+
+	// Do not flood the console if the error happens on each update
+	if (this->hasCollectError)
+		return;
+	this->hasCollectError = true;
+	ReaDebug() << "Could not collect data: " << message;
 }
 
 

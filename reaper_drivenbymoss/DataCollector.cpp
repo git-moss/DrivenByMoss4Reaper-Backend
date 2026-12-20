@@ -24,19 +24,8 @@ DataCollector::DataCollector(Model& aModel) :
 	deviceSiblingsBypass(Model::DEVICE_BANK_SIZE, 0),
 	deviceSiblingsPosition(Model::DEVICE_BANK_SIZE, 0)
 {
-	this->trackStateChunk = std::make_unique<char[]>(BUFFER_SIZE);
-
 	for (int i = 0; i < 8; i++)
 		this->eqBandTypes.push_back("-1");
-}
-
-
-/**
- * Destructor.
- */
-DataCollector::~DataCollector()
-{
-	this->trackStateChunk.reset();
 }
 
 
@@ -230,8 +219,14 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 
 	if (this->model.deviceCount > 0)
 	{
-		// Ensure that the device index is in the range of available devices
-		if (deviceIndex > 0 && deviceIndex >= this->model.deviceCount && this->model.deviceCount > 0)
+		// Ensure that the device index is in the range of available devices, it is negative if the previous
+		// device chain was empty
+		if (deviceIndex < 0)
+		{
+			this->model.ResetDeviceSelection();
+			deviceIndex = 0;
+		}
+		else if (deviceIndex >= this->model.deviceCount)
 			this->model.SetDeviceSelection(0);
 
 		// Check for auto-follow
@@ -315,8 +310,10 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 	// Cursor device parameters
 	const int paramCount = this->deviceExists ? TrackFX_GetNumParams(track, deviceIndex) : 0;
 	this->model.deviceParamCount = Collectors::CollectIntValue(ss, "/device/param/count", this->model.deviceParamCount, paramCount, dump);
+	const bool slowUpdate = this->slowCounter == 0;
+	const GUID* deviceID = this->deviceExists ? TrackFX_GetFXGUID(track, deviceIndex) : nullptr;
 	for (int index = 0; index < paramCount; index++)
-		this->model.GetParameter(index)->CollectData(ss, track, deviceIndex, dump);
+		this->model.GetParameter(index)->CollectData(ss, track, deviceIndex, deviceID, slowUpdate, dump);
 
 	// 
 	// First instrument (primary) data
@@ -333,8 +330,9 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 
 	const int instParamCount = this->instrumentExists ? TrackFX_GetNumParams(track, instrumentIndex) : 0;
 	this->instrumentParameterCount = Collectors::CollectIntValue(ss, "/primary/param/count", this->instrumentParameterCount, instParamCount, dump);
+	const GUID* instrumentID = this->instrumentExists ? TrackFX_GetFXGUID(track, instrumentIndex) : nullptr;
 	for (int index = 0; index < instParamCount; index++)
-		this->model.GetInstrumentParameter(index)->CollectData(ss, track, instrumentIndex, dump);
+		this->model.GetInstrumentParameter(index)->CollectData(ss, track, instrumentIndex, instrumentID, slowUpdate, dump);
 
 	// 
 	// First ReaEQ data
@@ -380,10 +378,11 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 		}
 	}
 
+	const GUID* eqID = this->eqExists ? TrackFX_GetFXGUID(track, eqIndex) : nullptr;
 	for (int index = 0; index < eqParamCount; index++)
 	{
 		const std::unique_ptr<Parameter>& parameter = this->model.GetEqParameter(index);
-		parameter->CollectData(ss, track, eqIndex, dump);
+		parameter->CollectData(ss, track, eqIndex, eqID, slowUpdate, dump);
 	}
 
 	// Track FX Parameter
@@ -395,7 +394,7 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 	{
 		const std::unique_ptr<Parameter>& parameter = this->model.GetTrackFXParameter(index);
 		if (GetTCPFXParm(project, track, index, &fxindexOut, &parmidxOut))
-			parameter->CollectData(ss, track, fxindexOut, parmidxOut, dump);
+			parameter->CollectData(ss, track, fxindexOut, parmidxOut, TrackFX_GetFXGUID(track, fxindexOut), slowUpdate, dump);
 		else
 			parameter->ClearData(ss, dump);
 	}
@@ -443,6 +442,8 @@ void DataCollector::CollectTrackData(std::ostringstream& ss, ReaProject* project
 		trackIndex++;
 	}
 	this->model.trackCount = Collectors::CollectIntValue(ss, "/track/count", this->model.trackCount, trackIndex, dump);
+	// The position of the pinned track changes if it is moved
+	this->pinnedTrack = Collectors::CollectIntValue(ss, "/track/pinned", this->pinnedTrack, this->model.pinnedTrackIndex, dump);
 }
 
 std::string DataCollector::CollectPlayingNotes(ReaProject* project, MediaTrack* track)
@@ -539,7 +540,7 @@ void DataCollector::CollectMasterTrackData(std::ostringstream& ss, ReaProject* p
 	{
 		const std::unique_ptr<Parameter>& parameter = this->model.GetMasterFXParameter(index);
 		if (GetTCPFXParm(project, master, index, &fxindexOut, &parmidxOut))
-			parameter->CollectData(ss, master, fxindexOut, parmidxOut, dump);
+			parameter->CollectData(ss, master, fxindexOut, parmidxOut, TrackFX_GetFXGUID(master, fxindexOut), this->slowCounter == 0, dump);
 		else
 			parameter->ClearData(ss, dump);
 	}
@@ -559,7 +560,6 @@ void DataCollector::CollectClipData(std::ostringstream& ss, ReaProject* project,
 	double musicalStart{ -1 };
 	double musicalEnd{ -1 };
 	double musicalPlayPosition{ -1 };
-	double bpm{};
 	const int count = CountSelectedMediaItems(project);
 	int red {0};
 	int green {0};
@@ -572,16 +572,12 @@ void DataCollector::CollectClipData(std::ostringstream& ss, ReaProject* project,
 		item = GetSelectedMediaItem(project, 0);
 		const double itemStart = GetMediaItemInfo_Value(item, "D_POSITION");
 		const double itemEnd = itemStart + GetMediaItemInfo_Value(item, "D_LENGTH");
-		TimeMap_GetTimeSigAtTime(project, itemStart, nullptr, nullptr, &bpm);
-		musicalStart = bpm * itemStart / 60;
-		TimeMap_GetTimeSigAtTime(project, itemEnd, nullptr, nullptr, &bpm);
-		musicalEnd = bpm * itemEnd / 60;
+		// Quarter notes, respects tempo changes
+		musicalStart = TimeMap2_timeToQN(project, itemStart);
+		musicalEnd = TimeMap2_timeToQN(project, itemEnd);
 
 		if (itemStart <= this->playPosition && this->playPosition <= itemEnd)
-		{
-			TimeMap_GetTimeSigAtTime(project, this->playPosition, nullptr, nullptr, &bpm);
-			musicalPlayPosition = bpm * this->playPosition / 60;
-		}
+			musicalPlayPosition = TimeMap2_timeToQN(project, this->playPosition);
 
 		const int clipColorNew = GetDisplayedMediaItemColor(item);
 		ColorFromNative(clipColorNew & 0xFEFFFFFF, &red, &green, &blue);
@@ -848,7 +844,7 @@ void DataCollector::CollectNoteRepeatData(std::ostringstream& ss, ReaProject* pr
 
 double DataCollector::GetMasterVolume(MediaTrack* master, double position) const noexcept
 {
-	if (GetMediaTrackInfo_Value(master, "I_AUTOMODE") > 0)
+	if (ReaperUtils::IsAutomationActive(master))
 	{
 		TrackEnvelope* envelope = GetTrackEnvelopeByName(master, "Volume");
 		if (envelope != nullptr)
@@ -860,7 +856,7 @@ double DataCollector::GetMasterVolume(MediaTrack* master, double position) const
 
 double DataCollector::GetMasterPan(MediaTrack* master, double position) const noexcept
 {
-	if (GetMediaTrackInfo_Value(master, "I_AUTOMODE") > 0)
+	if (ReaperUtils::IsAutomationActive(master))
 	{
 		TrackEnvelope* envelope = GetTrackEnvelopeByName(master, "Pan");
 		if (envelope != nullptr)
@@ -875,7 +871,7 @@ double DataCollector::GetMasterPan(MediaTrack* master, double position) const no
 
 int DataCollector::GetMasterMute(MediaTrack* master, double position, int trackState) const noexcept
 {
-	if (GetMediaTrackInfo_Value(master, "I_AUTOMODE") > 0)
+	if (ReaperUtils::IsAutomationActive(master))
 	{
 		TrackEnvelope* envelope = GetTrackEnvelopeByName(master, "Mute");
 		if (envelope != nullptr)

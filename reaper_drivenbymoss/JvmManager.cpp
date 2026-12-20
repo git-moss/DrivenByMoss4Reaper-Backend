@@ -129,8 +129,13 @@ void JvmManager::Init(void* functions[])
 	}
 
 	ReaDebug::Log("DrivenByMoss: Registering CPP callbacks.\n");
-	this->RegisterMethods(*env, functions);
-    
+	if (!this->RetrieveMethods(*env) || !this->RegisterMethods(*env, functions))
+	{
+		ReaDebug() << "The Java part could not be started. Does the version of the files in the folder drivenbymoss-libs match the extension?";
+		return;
+	}
+	this->isJavaAvailable = true;
+
 	if (ENABLE_JAVA_START)
     {
         ReaDebug::Log("DrivenByMoss: Starting application.\n");
@@ -212,8 +217,6 @@ void JvmManager::Create()
 #ifndef _WIN32
 	this->StartSignalWatchdog();
 #endif
-
-	RetrieveMethods(*env);
 }
 
 
@@ -379,8 +382,9 @@ std::string JvmManager::LookupJvmLibrary(const std::string& javaHomePathStr) con
  *
  * @param env The JNI environment
  * @param functions The C++ callback functions to register with JNI
+ * @return True on success
  */
-void JvmManager::RegisterMethods(JNIEnv& env, void* functions[])
+bool JvmManager::RegisterMethods(JNIEnv& env, void* functions[])
 {
 	const JNINativeMethod methods[]
 	{
@@ -407,13 +411,17 @@ void JvmManager::RegisterMethods(JNIEnv& env, void* functions[])
 	jclass mainFrameClass = env.FindClass("de/mossgrabers/reaper/MainApp");
 	if (mainFrameClass == nullptr)
 	{
-		ReaDebug() << "MainFrame.class could not be retrieved.";
-		return;
+		this->HandleException(env, "MainApp.class could not be retrieved.");
+		return false;
 	}
 	DISABLE_WARNING_ARRAY_POINTER_DECAY
 	const int result = env.RegisterNatives(mainFrameClass, methods, sizeof(methods) / sizeof(*methods));
 	if (result != 0)
+	{
 		this->HandleException(env, "ERROR: Could not register native functions");
+		return false;
+	}
+	return true;
 }
 
 
@@ -862,67 +870,70 @@ jclass JvmManager::FindGlobalClass(JNIEnv& env, const char* name) const
  * JVM walk up the class hierarchy to find them. Because the IDs are the same for a given 
  * class, you should look them up once and then reuse them. Similarly, looking up class 
  * objects can be expensive, so they should be cached as well.
+ *
+ * @param env The JNI environment
+ * @return True if all classes and methods were found
  */
-void JvmManager::RetrieveMethods(JNIEnv& env)
+bool JvmManager::RetrieveMethods(JNIEnv& env)
 {
 	this->controllerClass = this->FindGlobalClass(env, "de/mossgrabers/reaper/Controller");
 	if (this->controllerClass == nullptr)
 	{
-		ReaDebug() << "Controller.class could not be retrieved.";
-		return;
+		this->HandleException(env, "Controller.class could not be retrieved.");
+		return false;
 	}
 
 	this->methodIDShutdown = this->RetrieveMethod(env, "shutdown", "()V");
 	if (this->methodIDShutdown == nullptr)
-		return;
+		return false;
 
 	this->methodIDStartup = this->RetrieveMethod(env, "startup", "(Ljava/lang/String;Ljava/lang/String;)V");
 	if (this->methodIDStartup == nullptr)
-		return;
+		return false;
 
 	this->methodIDAddDevice = this->RetrieveMethod(env, "addDevice", "(Ljava/lang/String;Ljava/lang/String;)V");
 	if (this->methodIDAddDevice == nullptr)
-		return;
+		return false;
 
 	this->methodIDStartInfrastructure = this->RetrieveMethod(env, "startInfrastructure", "()V");
 	if (this->methodIDStartInfrastructure == nullptr)
-		return;
+		return false;
 
 	this->methodIDDisplayWindow = this->RetrieveMethod(env, "displayWindow", "()V");
 	if (this->methodIDDisplayWindow == nullptr)
-		return;
+		return false;
 
 	this->methodIDDisplayProjectWindow = this->RetrieveMethod(env, "displayProjectWindow", "()V");
 	if (this->methodIDDisplayProjectWindow == nullptr)
-		return;
+		return false;
 
 	this->methodIDDisplayParameterWindow = this->RetrieveMethod(env, "displayParameterWindow", "()V");
 	if (this->methodIDDisplayParameterWindow == nullptr)
-		return;
+		return false;
 
 	this->methodIDResetController = this->RetrieveMethod(env, "restartControllers", "()V");
 	if (this->methodIDResetController == nullptr)
-		return;
+		return false;
 
 	this->methodIDUpdateModel = this->RetrieveMethod(env, "updateModel", "(Ljava/lang/String;)V");
 	if (this->methodIDUpdateModel == nullptr)
-		return;
+		return false;
 
 	this->methodIDSetDefaultDocumentSettings = this->RetrieveMethod(env, "setDefaultDocumentSettings", "()V");
 	if (this->methodIDSetDefaultDocumentSettings == nullptr)
-		return;
+		return false;
 
 	this->methodIDGetFormattedDocumentSettings = this->RetrieveMethod(env, "getFormattedDocumentSettings", "()Ljava/lang/String;");
 	if (this->methodIDGetFormattedDocumentSettings == nullptr)
-		return;
+		return false;
 
 	this->methodIDSetFormattedDocumentSettings = this->RetrieveMethod(env, "setFormattedDocumentSettings", "(Ljava/lang/String;)V");
 	if (this->methodIDSetFormattedDocumentSettings == nullptr)
-		return;
+		return false;
 
 	this->methodIDOnMIDIEvent = this->RetrieveMethod(env, "onMIDIEvent", "(I[B)V");
 	if (this->methodIDOnMIDIEvent == nullptr)
-		return;
+		return false;
 
 	// Basic Java classes and their methods
 	this->treeMapClass = this->FindGlobalClass(env, "java/util/TreeMap");
@@ -935,6 +946,8 @@ void JvmManager::RetrieveMethods(JNIEnv& env)
 	this->integerClass = this->FindGlobalClass(env, "java/lang/Integer");
 	if (this->integerClass != nullptr)
 		this->integerConstructor = env.GetMethodID(integerClass, "<init>", "(I)V");
+
+	return this->treeMapConstructor != nullptr && this->treeMapPutMethod != nullptr && this->integerConstructor != nullptr;
 }
 
 
@@ -943,7 +956,8 @@ jmethodID JvmManager::RetrieveMethod(JNIEnv& env, const char* name, const char* 
 	jmethodID methodID = env.GetStaticMethodID(this->controllerClass, name, signature);
 	if (methodID == nullptr)
 	{
-		ReaDebug() << name << " method could not be retrieved.";
+		const std::string message = std::string(name) + " method could not be retrieved.";
+		this->HandleException(env, message.c_str());
 		return nullptr;
 	}
 	return methodID;

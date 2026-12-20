@@ -40,8 +40,9 @@ public:
 	int trackFxParamCount{ 0 };
 	int masterFxParamCount{ 0 };
 
-	// Counts only the visible tracks, -1 if no track is pinned
-	int pinnedTrackIndex{ -1 };
+	// Counts only the visible tracks, -1 if no track is pinned. Static since it must be kept if the surface (and
+	// therefore the model) is re-created when the preferences are closed with OK
+	static int pinnedTrackIndex;
 
 
 	explicit Model(FunctionExecutor& aFunctionExecutor) noexcept;
@@ -69,6 +70,7 @@ public:
 	MediaTrack* GetDeviceTrack(ReaProject* project) const noexcept;
 	int GetDeviceSelection() noexcept;
 	void SetDeviceSelection(int position) noexcept;
+	void ResetDeviceSelection() noexcept;
 
 private:
 	FunctionExecutor& functionExecutor;

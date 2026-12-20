@@ -109,7 +109,8 @@ void NoteRepeatProcessor::SetParameter(ReaProject* project, MediaTrack* track, i
 		TrackFX_GetParam(track, inputPosition, parameterIndex, &minVal, &maxVal);
 
 		const double range = maxVal - minVal;
-		TrackFX_SetParamNormalized(track, inputPosition, parameterIndex, value / range);
+		if (range > 0)
+			TrackFX_SetParamNormalized(track, inputPosition, parameterIndex, (value - minVal) / range);
 	}
 	PreventUIRefresh(-1);
 }

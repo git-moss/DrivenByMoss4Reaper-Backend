@@ -7,7 +7,7 @@
 #include <chrono>
 #include <map>
 #include <mutex>
-#include <regex>
+#include <memory>
 #include <string>
 #include <sstream>
 #include <vector>
@@ -25,7 +25,7 @@ public:
 	static const int TIME_LENGTH{ 20 };
 
 	DataCollector(Model& aModel);
-	virtual ~DataCollector();
+	virtual ~DataCollector() = default;
 	DataCollector(const DataCollector&) = delete;
 	DataCollector& operator=(const DataCollector&) = delete;
 	DataCollector(DataCollector&&) = delete;
@@ -54,14 +54,6 @@ private:
 	ReaProject* sessionProject{ nullptr };
 	int projectState{ -1 };
 
-	const static int BUFFER_SIZE{ 65535 };
-	std::unique_ptr<char[]> trackStateChunk;
-
-
-	const std::regex trackLockPattern{ "LOCK (\\d+)" };
-	const std::regex presetHeaderPattern{ "\\[Preset(.*)\\]" };
-	const std::regex presetNamePattern{ "Name=(.*)" };
-
 	// Global values
 	std::string preRoll{};
 	std::string preRollMeasures{};
@@ -72,6 +64,9 @@ private:
 	int canUndo{ 1 };
 	int canRedo{ 1 };
 	int isDirty{ 0 };
+
+	// Track values
+	int pinnedTrack{ -1 };
 
 	// Clip values
 	int clipExists{ -1 };

@@ -36,7 +36,7 @@ public:
 
 	bool IsRunning() const noexcept
 	{
-		return this->isInitialised && this->jvm != nullptr;
+		return this->isInitialised && this->isJavaAvailable && this->jvm != nullptr;
 	}
 
 	const std::string& GetJavaHomePath() const noexcept
@@ -88,6 +88,8 @@ private:
 
 	bool debug;
 	bool isInitialised{ false };
+	// True if all required Java classes and methods were found
+	bool isJavaAvailable{ false };
 	bool isCleanShutdown{ false };
 
 	jclass treeMapClass{ nullptr };
@@ -113,7 +115,7 @@ private:
 
 	void Create();
 	DISABLE_WARNING_ARRAY_POINTER_DECAY
-	void RegisterMethods(JNIEnv& env, void* functions[]);
+	bool RegisterMethods(JNIEnv& env, void* functions[]);
 	void StartApp(JNIEnv& env);
 
 	bool LoadJvmLibrary();
@@ -133,7 +135,7 @@ private:
 
 	JNIEnv* GetEnv();
 	jclass FindGlobalClass(JNIEnv& env, const char* name) const;
-	void RetrieveMethods(JNIEnv& env);
+	bool RetrieveMethods(JNIEnv& env);
 	jmethodID RetrieveMethod(JNIEnv& env, const char* name, const char* signature);
 };
 

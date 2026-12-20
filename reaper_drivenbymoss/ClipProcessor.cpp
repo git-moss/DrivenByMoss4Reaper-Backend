@@ -106,13 +106,7 @@ void ClipProcessor::Process(std::deque<std::string>& path, double value) noexcep
 	if (std::strcmp(cmd, "start") == 0)
 	{
 		PreventUIRefresh(1);
-		double itemStart = GetMediaItemInfo_Value(item, "D_POSITION");
-		int timesig;
-		int denomOut;
-		double startBPM;
-		TimeMap_GetTimeSigAtTime(project, itemStart, &timesig, &denomOut, &startBPM);
-		itemStart = value * 60.0 / startBPM;
-		SetMediaItemInfo_Value(item, "D_POSITION", itemStart);
+		SetMediaItemInfo_Value(item, "D_POSITION", TimeMap2_QNToTime(project, value));
 		PreventUIRefresh(-1);
 		return;
 	}
@@ -121,13 +115,7 @@ void ClipProcessor::Process(std::deque<std::string>& path, double value) noexcep
 	{
 		PreventUIRefresh(1);
 		const double itemStart = GetMediaItemInfo_Value(item, "D_POSITION");
-		double itemEnd = itemStart + GetMediaItemInfo_Value(item, "D_LENGTH");
-		int timesig;
-		int denomOut;
-		double startBPM;
-		TimeMap_GetTimeSigAtTime(project, itemEnd, &timesig, &denomOut, &startBPM);
-		itemEnd = value * 60.0 / startBPM;
-		SetMediaItemInfo_Value(item, "D_LENGTH", itemEnd - itemStart);
+		SetMediaItemInfo_Value(item, "D_LENGTH", TimeMap2_QNToTime(project, value) - itemStart);
 		PreventUIRefresh(-1);
 		return;
 	}
@@ -406,6 +394,8 @@ void ClipProcessor::TransposeClip(ReaProject* project, MediaItem* item, int tran
 
 	PreventUIRefresh(1);
 
+	// Do not sort after each change, otherwise the indices of the notes might change while iterating
+	const bool noSort{ true };
 	int noteCount{ 0 };
 	for (int i = 0; i < takes; i++)
 	{
@@ -420,8 +410,9 @@ void ClipProcessor::TransposeClip(ReaProject* project, MediaItem* item, int tran
 				// Do not change notes which would leave the valid range
 				if (pitch < 0 || pitch > 127)
 					continue;
-				MIDI_SetNote(take, n, nullptr, nullptr, nullptr, nullptr, nullptr, &pitch, nullptr, nullptr);
+				MIDI_SetNote(take, n, nullptr, nullptr, nullptr, nullptr, nullptr, &pitch, nullptr, &noSort);
 			}
+			MIDI_Sort(take);
 		}
 	}
 

@@ -145,6 +145,7 @@ private:
 	OscParser oscParser{ model };
 	DataCollector dataCollector{ model };
 	bool updateModel{ false };
+	bool hasCollectError{ false };
 	std::mutex startInfrastructureMutex;
 
 	std::string CollectData(bool dump)
@@ -153,6 +154,7 @@ private:
 	};
 
 	void SendMIDIEventsToJava();
+	void HandleCollectError(const char* message);
 
 	void HandleShortMidi(uint32_t deviceId, uint8_t status, uint8_t data1, uint8_t data2);
 	void HandleSysex(uint32_t deviceId, const uint8_t* data, uint32_t size);

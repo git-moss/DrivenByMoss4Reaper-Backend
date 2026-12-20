@@ -24,6 +24,17 @@ std::wstring stringToWs(const std::string &src)
 #endif
 }
 
+#ifdef _WIN32
+std::wstring utf8ToWs(const std::string& src)
+{
+	const int sizeNeeded = MultiByteToWideChar(CP_UTF8, 0, src.c_str(), -1, NULL, 0);
+	std::wstring dest(sizeNeeded, 0);
+	DISABLE_WARNING_USE_GSL_AT
+	MultiByteToWideChar(CP_UTF8, 0, src.c_str(), -1, &dest[0], sizeNeeded);
+	return dest;
+}
+#endif
+
 /**
  * Convert a string to a wide string.
  */

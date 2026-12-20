@@ -27,9 +27,14 @@ private:
 
 	void ScrollTrackIntoView(MediaTrack* leftmosttrack) noexcept;
 	void SetColorOfTrack(ReaProject* project, MediaTrack* track, const std::string& value) noexcept;
-	void SetIsActivated(ReaProject* project, bool enable) noexcept;
+	void SetIsActivated(ReaProject* project, MediaTrack* track, bool enable) noexcept;
+	void SetInputQuantization(ReaProject* project, MediaTrack* track, double resolution) noexcept;
+	void MovePinnedTrack(ReaProject* project, bool moveNext) noexcept;
+	void ExecuteOnTrack(ReaProject* project, MediaTrack* track, const std::function<void(void)>& f) noexcept;
+	void ExecuteActionsOnTrack(ReaProject* project, MediaTrack* track, const std::vector<int>& actions) noexcept;
 	void DeleteAllAutomationEnvelopes(ReaProject* project, MediaTrack* track) noexcept;
 	int GetTrackIndex(ReaProject* project, int dawTrackIndex) const noexcept;
+	MediaItem* GetClip(MediaTrack* track, int clipIndex) const noexcept;
 };
 
 #endif /* _DBM_TRACKPROCESSOR_H_ */

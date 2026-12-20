@@ -1,8 +1,6 @@
 // Copyright (c) 2018-2026 by Jürgen Moßgraber (www.mossgrabers.de)
 // Licensed under LGPLv3 - http://www.gnu.org/licenses/lgpl-3.0.txt
 
-#include <sstream>
-
 #include "IniFileProcessor.h"
 #include "StringUtils.h"
 
@@ -30,12 +28,12 @@ void IniFileProcessor::Process(std::deque<std::string>& path, int value) noexcep
 		const std::wstring category = stringToWs(path.at(0));
 		const std::string varName = path.at(1);
 		const std::wstring key = stringToWs(varName);
-		const std::wstring iniPath = stringToWs(GetIniName());
+		const std::wstring iniPath = utf8ToWs(get_ini_file());
 #else
 		const std::string category = path.at(0);
 		const std::string varName = path.at(1);
 		const std::string key = varName;
-		const std::string iniPath = GetIniName();
+		const std::string iniPath = get_ini_file();
 #endif			
 		const int currValue = GetPrivateProfileInt(category.c_str(), key.c_str(), -1, iniPath.c_str());
 		if (currValue == value)
@@ -66,23 +64,4 @@ void IniFileProcessor::Process(std::deque<std::string>& path, int value) noexcep
 	{
 		ReaDebug() << "ERROR: Could not store parameter in REAPER.ini";
 	}
-}
-
-
-/**
- * Get the absolute path of the REAPER.ini file.
- *
- * @return The path
- */
-const std::string IniFileProcessor::GetIniName() const
-{
-	std::ostringstream ss;
-	ss << GetResourcePath();
-#ifdef _WIN32
-	ss << "\\";
-#else
-	ss << "/";
-#endif			
-	ss << "REAPER.ini";
-	return ss.str();
 }

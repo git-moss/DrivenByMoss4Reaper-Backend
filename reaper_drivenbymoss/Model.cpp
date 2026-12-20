@@ -6,6 +6,9 @@
 #include "Model.h"
 
 
+int Model::pinnedTrackIndex{ -1 };
+
+
 /**
  * Constructor.
  */
@@ -237,6 +240,16 @@ MediaTrack* Model::GetDeviceTrack(ReaProject* project) const noexcept
 int Model::GetDeviceSelection() noexcept
 {
 	return this->deviceBankOffset + this->deviceSelected;
+}
+
+
+/**
+ * Select the first device. In contrast to SetDeviceSelection this does not open the window of the device.
+ */
+void Model::ResetDeviceSelection() noexcept
+{
+	this->deviceSelected = 0;
+	this->deviceBankOffset = 0;
 }
 
 

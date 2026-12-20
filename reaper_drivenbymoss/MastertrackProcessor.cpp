@@ -29,7 +29,7 @@ void MastertrackProcessor::Process(std::deque<std::string>& path, int value) noe
 	{
 		SetOnlyTrackSelected(track);
 		SetMixerScroll(track);
-		this->model.deviceSelected = 0;
+		this->model.ResetDeviceSelection();
 		return;
 	}
 
