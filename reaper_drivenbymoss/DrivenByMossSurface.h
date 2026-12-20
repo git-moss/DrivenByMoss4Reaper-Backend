@@ -26,10 +26,8 @@ public:
 	bool isShutdown{ false };
 	std::unique_ptr<JvmManager>& jvmManager;
 
-	// Queues to transfer incoming MIDI from the audio thread to Java
-	ReaderWriterQueue<Midi3, 1024>      incomingMidiQueue3;
-	ReaderWriterQueue<MidiSyx1k, 128>  incomingMidiQueue1k;
-	ReaderWriterQueue<MidiSyx64k, 16> incomingMidiQueue64k;
+	// Transfers incoming MIDI from the audio thread to Java (1 MB)
+	MidiRingBuffer<1 << 20> incomingMidi;
 
 
 	DrivenByMossSurface(std::unique_ptr<JvmManager>& aJvmManager, midi_Output* (*aGetMidiOutput)(int idx));
@@ -85,45 +83,11 @@ public:
 	void ResetCachedVolPanStates() noexcept override;
 	void OnTrackSelection(MediaTrack* trackid) noexcept override;
 
-	// These helpers touch no locks, no heap, and cost a single memcpy per message.
-	inline void EnqueueMidi3(uint32_t dev, uint8_t status, uint8_t d1 = 0, uint8_t d2 = 0)
+	// Called from the audio thread. Does neither block nor allocate. Messages are dropped if Java cannot
+	// keep up or if they are larger than 64KB
+	inline void EnqueueIncomingMidi(uint32_t deviceID, const uint8_t* data, uint32_t size) noexcept
 	{
-		std::unique_ptr<Midi3> m = std::make_unique<Midi3>();
-		m->deviceId = dev;
-		m->status = status;
-		m->data1 = d1;
-		m->data2 = d2;
-		this->incomingMidiQueue3.push(std::move(m));
-	}
-
-	inline void EnqueueSysex1k(uint32_t dev, const uint8_t* buf, uint32_t len)
-	{
-		if (len == 0 || len > kSyx1k_Max)
-			return;
-
-		std::unique_ptr<MidiSyx1k> m = std::make_unique<MidiSyx1k>();
-		m->deviceId = dev;
-		m->size = len;
-
-		const gsl::span<uint8_t> destinationSpan(m->data);
-		const gsl::span<const uint8_t> sourceSpan(buf, len);
-		std::copy(sourceSpan.begin(), sourceSpan.end(), destinationSpan.begin());
-		incomingMidiQueue1k.push(std::move(m));
-	}
-
-	inline void EnqueueSysex64k(uint32_t dev, const uint8_t* buf, uint32_t len)
-	{
-		if (len == 0 || len > kSyx64k_Max)
-			return;
-
-		std::unique_ptr<MidiSyx64k> m = std::make_unique<MidiSyx64k>();
-		m->deviceId = dev;
-		m->size = len;
-
-		const gsl::span<uint8_t> destinationSpan(m->data);
-		const gsl::span<const uint8_t> sourceSpan(buf, len);
-		std::copy(sourceSpan.begin(), sourceSpan.end(), destinationSpan.begin());
-		incomingMidiQueue64k.push(std::move(m));
+		this->incomingMidi.Push(deviceID, data, size);
 	}
 
 	// Transfers MIDI from Java (several threads) to the main thread which sends it. Keeps the order of all messages

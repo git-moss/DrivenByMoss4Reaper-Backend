@@ -260,26 +260,14 @@ void DrivenByMossSurface::SendMIDIEventsToJava()
 	if (this->isShutdown)
 		return;
 
-	// Satisfy the C API
-	DISABLE_WARNING_ARRAY_POINTER_DECAY
+	this->incomingMidi.PopAll([this](uint32_t deviceID, const uint8_t* data, uint32_t size)
+		{
+			this->jvmManager->OnMIDIEvent(gsl::narrow_cast<int>(deviceID), data, gsl::narrow_cast<int>(size));
+		});
 
-	// --- 3‑byte messages ----------------------------------------
-	std::unique_ptr<Midi3> m3;
-	while ((m3 = this->incomingMidiQueue3.pop()) != nullptr)
-	{
-		uint8_t raw[3] = { m3->status, m3->data1, m3->data2 };
-		jvmManager->OnMIDIEvent(m3->deviceId, raw, 3);
-	}
-
-	// --- SysEx ≤ 1 024 ------------------------------------------
-	std::unique_ptr<MidiSyx1k> m1k;
-	while ((m1k = this->incomingMidiQueue1k.pop()) != nullptr)
-		jvmManager->OnMIDIEvent(m1k->deviceId, m1k->data, m1k->size);
-
-	// --- SysEx ≤ 65 536 -----------------------------------------
-	std::unique_ptr <MidiSyx64k> m64k;
-	while ((m64k = this->incomingMidiQueue64k.pop()) != nullptr)
-		jvmManager->OnMIDIEvent(m64k->deviceId, m64k->data, m64k->size);
+	const uint32_t dropped = this->incomingMidi.TakeDroppedCount();
+	if (dropped > 0)
+		ReaDebug() << "Dropped " << static_cast<int>(dropped) << " incoming MIDI message(s) since they could not be processed fast enough.";
 }
 
 

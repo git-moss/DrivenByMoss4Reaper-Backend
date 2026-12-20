@@ -1,4 +1,4 @@
-// Copyright (c) 2018-2026 by Jürgen Moßgraber (www.mossgrabers.de)
+// Copyright (c) 2018-2026 by JÃ¼rgen MoÃŸgraber (www.mossgrabers.de)
 // Licensed under LGPLv3 - http://www.gnu.org/licenses/lgpl-3.0.txt
 
 #ifndef _DBM_READERWRITERQUEUE_H_
@@ -6,90 +6,177 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <memory>
-#include <cassert>
-#include <type_traits>
+
+#include "CodeAnalysis.h"
 
 
-// SPSC bounded queue: capacity must be a power of two
-template<typename T, size_t Capacity>
-class ReaderWriterQueue
+/**
+ * Lock-free queue for MIDI messages of any length with exactly one producer and one consumer thread. All
+ * memory is allocated in the constructor, therefore adding a message does neither block nor allocate and
+ * can be done on the audio thread. The order of all messages (short and system exclusive) is kept.
+ *
+ * Each message is stored as a header (device ID and size) followed by the data, padded to 8 bytes. If a
+ * message does not fit at the end of the buffer, a padding marker is written and the message is stored at
+ * the start of the buffer.
+ *
+ * @param Capacity The size of the buffer in bytes, must be a power of two
+ */
+template<size_t Capacity>
+class MidiRingBuffer
 {
-    static_assert((Capacity& (Capacity - 1)) == 0, "Capacity must be a power of two");
 public:
-    ReaderWriterQueue() noexcept
-        : head_(0), tail_(0)
-    {
-        static_assert(std::is_nothrow_constructible<T>::value || std::is_trivially_destructible<T>::value, "T should be cheaply movable or trivially destructible for the RT path");
-        for (size_t i = 0; i < Capacity; ++i) buffer_[i] = nullptr;
-    }
+	// The maximum size of a message, larger ones are ignored
+	static constexpr uint32_t MAX_MESSAGE_SIZE = 65536;
 
-    ReaderWriterQueue(const ReaderWriterQueue&) = delete;
-    ReaderWriterQueue& operator=(const ReaderWriterQueue&) = delete;
+	static_assert((Capacity& (Capacity - 1)) == 0, "Capacity must be a power of two");
+	static_assert(Capacity >= 4 * (MAX_MESSAGE_SIZE + 8), "Capacity must hold several of the largest messages");
 
-    // Non-blocking push: returns true on success, false if the queue is full.
-    bool push(std::unique_ptr<T> item) noexcept
-    {
-        T* raw = item.release(); // transfer ownership into the queue
-        const size_t t = tail_.load(std::memory_order_relaxed);
-        const size_t next = (t + 1) & mask();
-        if (next == head_.load(std::memory_order_acquire))
-        {
-            // queue full
-            // restore ownership for caller (avoid leaking)
-            item.reset(raw);
-            return false;
-        }
 
-        DISABLE_WARNING_USE_GSL_AT
-        DISABLE_WARNING_ACCESS_ARRAYS_WITH_CONST
-        buffer_[t] = raw;
+	MidiRingBuffer() : buffer(std::make_unique<uint8_t[]>(Capacity))
+	{
+		// Intentionally empty
+	}
 
-        // publish the new tail (make the write visible to consumer)
-        tail_.store(next, std::memory_order_release);
-        return true;
-    }
+	MidiRingBuffer(const MidiRingBuffer&) = delete;
+	MidiRingBuffer& operator=(const MidiRingBuffer&) = delete;
+	MidiRingBuffer(MidiRingBuffer&&) = delete;
+	MidiRingBuffer& operator=(MidiRingBuffer&&) = delete;
+	~MidiRingBuffer() = default;
 
-    // Non-blocking pop: returns nullptr if empty.
-    std::unique_ptr<T> pop() noexcept
-    {
-        const size_t h = head_.load(std::memory_order_relaxed);
-        if (h == tail_.load(std::memory_order_acquire))
-            return nullptr;
 
-        T* raw = buffer_[h];
-        // Not strictly required but helps debugging
-        buffer_[h] = nullptr;
+	/**
+	 * Add a message. Must only be called from the producer thread. Does neither block nor allocate.
+	 *
+	 * @param deviceID The ID of the device which received the message
+	 * @param data The data of the message
+	 * @param size The number of bytes of the message
+	 * @return False if the message is empty or too large or if the queue is full. In the latter case the
+	 *         message is counted as dropped
+	 */
+	bool Push(uint32_t deviceID, const uint8_t* data, uint32_t size) noexcept
+	{
+		if (data == nullptr || size == 0 || size > MAX_MESSAGE_SIZE)
+			return false;
 
-        const size_t next = (h + 1) & mask();
-        head_.store(next, std::memory_order_release);
+		const size_t tailPosition = this->tail.load(std::memory_order_relaxed);
+		const size_t headPosition = this->head.load(std::memory_order_acquire);
 
-        return std::unique_ptr<T>(raw);
-    }
+		// All offsets are multiples of 8, therefore there is always room for a header before the end
+		const size_t offset = tailPosition & MASK;
+		const size_t spaceToEnd = Capacity - offset;
+		const size_t recordSize = GetRecordSize(size);
+		const bool needsWrap = recordSize > spaceToEnd;
+		const size_t requiredSpace = needsWrap ? spaceToEnd + recordSize : recordSize;
+		if (requiredSpace > Capacity - (tailPosition - headPosition))
+		{
+			this->dropped.fetch_add(1, std::memory_order_relaxed);
+			return false;
+		}
 
-    // Optional: check approximate size (non-atomic consistent read is not guaranteed constant-time with concurrent ops)
-    size_t unsafe_size() const noexcept
-    {
-        size_t h = head_.load(std::memory_order_acquire);
-        size_t t = tail_.load(std::memory_order_acquire);
-        if (t >= h) return t - h;
-        return Capacity - (h - t);
-    }
+		size_t writeOffset = offset;
+		if (needsWrap)
+		{
+			this->WriteHeader(offset, 0, PADDING);
+			writeOffset = 0;
+		}
+		this->WriteHeader(writeOffset, deviceID, size);
+		std::memcpy(this->buffer.get() + writeOffset + HEADER_SIZE, data, size);
 
-    bool empty() const noexcept { return head_.load(std::memory_order_acquire) == tail_.load(std::memory_order_acquire); }
-    bool full()  const noexcept { return ((tail_.load(std::memory_order_acquire) + 1) & mask()) == head_.load(std::memory_order_acquire); }
+		// Make the message visible to the consumer
+		this->tail.store(tailPosition + requiredSpace, std::memory_order_release);
+		return true;
+	}
+
+
+	/**
+	 * Hand all messages, which are available when the method is called, to the given function. Must only
+	 * be called from the consumer thread. The data is only valid during the call of the function.
+	 *
+	 * @param handler Called with the device ID, a pointer to the data and the size of each message
+	 */
+	template<typename Handler>
+	void PopAll(Handler&& handler)
+	{
+		size_t headPosition = this->head.load(std::memory_order_relaxed);
+		const size_t tailPosition = this->tail.load(std::memory_order_acquire);
+		while (headPosition != tailPosition)
+		{
+			const size_t offset = headPosition & MASK;
+			uint32_t deviceID{ 0 };
+			uint32_t size{ 0 };
+			this->ReadHeader(offset, deviceID, size);
+			if (size == PADDING)
+				headPosition += Capacity - offset;
+			else
+			{
+				const size_t nextPosition = headPosition + GetRecordSize(size);
+				try
+				{
+					handler(deviceID, this->buffer.get() + offset + HEADER_SIZE, size);
+				}
+				catch (...)
+				{
+					// Skip the message, otherwise it would be handled again and again
+					this->head.store(nextPosition, std::memory_order_release);
+					throw;
+				}
+				headPosition = nextPosition;
+			}
+
+			// Free the space for the producer
+			this->head.store(headPosition, std::memory_order_release);
+		}
+	}
+
+
+	/**
+	 * Get the number of messages which were dropped since the last call since the queue was full.
+	 *
+	 * @return The number of dropped messages
+	 */
+	uint32_t TakeDroppedCount() noexcept
+	{
+		return this->dropped.exchange(0);
+	}
+
 
 private:
-    static constexpr size_t mask() noexcept
-    {
-        return Capacity - 1;
-    }
+	static constexpr size_t MASK = Capacity - 1;
+	static constexpr size_t HEADER_SIZE = 8;
+	static constexpr uint32_t PADDING = 0xFFFFFFFF;
 
-    // buffer stores raw pointers, ownership semantics are handled by push/pop
-    T* buffer_[Capacity];
-    // head = pop index, tail = push index. Only producer touches tail_, only consumer touches head_.
-    std::atomic<size_t> head_;
-    std::atomic<size_t> tail_;
+	std::unique_ptr<uint8_t[]> buffer;
+	// Positions are not wrapped. The head is only written by the consumer, the tail only by the producer
+	std::atomic<size_t> head{ 0 };
+	std::atomic<size_t> tail{ 0 };
+	std::atomic<uint32_t> dropped{ 0 };
+
+
+	static constexpr size_t GetRecordSize(uint32_t size) noexcept
+	{
+		return HEADER_SIZE + ((static_cast<size_t>(size) + 7) & ~static_cast<size_t>(7));
+	}
+
+
+	void WriteHeader(size_t offset, uint32_t deviceID, uint32_t size) noexcept
+	{
+		const uint32_t header[2] = { deviceID, size };
+		DISABLE_WARNING_ARRAY_POINTER_DECAY
+		std::memcpy(this->buffer.get() + offset, header, HEADER_SIZE);
+	}
+
+
+	void ReadHeader(size_t offset, uint32_t& deviceID, uint32_t& size) const noexcept
+	{
+		uint32_t header[2] = {};
+		DISABLE_WARNING_ARRAY_POINTER_DECAY
+		std::memcpy(header, this->buffer.get() + offset, HEADER_SIZE);
+		deviceID = header[0];
+		size = header[1];
+	}
 };
 
 #endif /* _DBM_READERWRITERQUEUE_H_ */

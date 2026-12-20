@@ -43,19 +43,11 @@ gaccel_register_t restartControllersAccel = { {0,0,0}, "DrivenByMoss: Restart al
 // Access to Java side via JNI
 std::unique_ptr <JvmManager> jvmManager;
 
-// MIDI port handling
-using DeviceSet = std::set<int>;
-// Atomic shared snapshot since it is read from the audio thread (lock-free access)
-std::shared_ptr<DeviceSet> activeMidiInputs = std::make_shared<DeviceSet>();
-std::mutex activeMidiMutex; // only needed for writes, not reads
-
 // The audio hook for MIDI communication
 audio_hook_register_t audioHook;
 
-// Atomic shared snapshot (lock-free access)
-using DeviceMap = std::unordered_map<int, DeviceNoteData>;
-std::shared_ptr<DeviceMap> deviceDataSnapshot;
-std::mutex deviceDataMutex; // only needed for writes, not reads
+// The active MIDI inputs and their note input data, read from the audio thread
+MidiInputRegistry midiInputRegistry;
 
 // Java to internal Reaper
 LocalMidiEventDispatcher localMidiEventDispatcher{};
@@ -287,13 +279,7 @@ static void ProcessMidiArgCPP(const JNIEnv* env, jobject object, jint deviceID, 
 	if (env == nullptr || !surface.IsAvailable())
 		return;
 
-	MIDI_event_t event{};
-	event.frame_offset = 0;
-	event.size = 3;
-	event.midi_message[0] = gsl::narrow_cast<unsigned char>(status);
-	event.midi_message[1] = gsl::narrow_cast<unsigned char>(data1);
-	event.midi_message[2] = gsl::narrow_cast<unsigned char>(data2);
-	localMidiEventDispatcher.Push(deviceID, event);
+	localMidiEventDispatcher.Push(deviceID, gsl::narrow_cast<unsigned char>(status), gsl::narrow_cast<unsigned char>(data1), gsl::narrow_cast<unsigned char>(data2));
 }
 
 
@@ -369,13 +355,7 @@ static jobject GetMidiOutputsCPP(JNIEnv* env, jobject object)
  */
 static void SetMidiInputActive(int deviceID, bool isActive)
 {
-	const std::lock_guard<std::mutex> lock(activeMidiMutex);
-	std::shared_ptr<DeviceSet> updated = std::make_shared<DeviceSet>(*std::atomic_load(&activeMidiInputs));
-	if (isActive)
-		updated->insert(deviceID);
-	else
-		updated->erase(deviceID);
-	std::atomic_store(&activeMidiInputs, updated);
+	midiInputRegistry.SetInputActive(deviceID, isActive);
 }
 
 
@@ -424,7 +404,8 @@ static jboolean OpenMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID)
  */
 static void CloseMidiInputCPP(JNIEnv* env, jobject object, jint deviceID)
 {
-	SetMidiInputActive(gsl::narrow_cast<int>(deviceID), false);
+	// The note inputs are created again when the input is opened
+	midiInputRegistry.RemoveInput(gsl::narrow_cast<int>(deviceID));
 }
 
 
@@ -526,24 +507,13 @@ static void SetFiltersCPP(JNIEnv* env, jobject object, jint deviceID, jint noteI
 		env->ReleaseStringUTFChars(jStr, raw);
 		env->DeleteLocalRef(jStr);
 
-		// This parser expects 2 or 4 charcters!
+		// This parser expects 2, 4 or 6 characters (status, data1, data2)!
 		hex.erase(std::remove_if(hex.begin(), hex.end(), ::isspace), hex.end());
-		if (hex.length() == 2 || hex.length() == 4)
+		if (hex.length() == 2 || hex.length() == 4 || hex.length() == 6)
 			parsed.push_back(ParseHexFilter(hex));
 	}
 
-	const std::lock_guard<std::mutex> lock(deviceDataMutex);
-	DISABLE_WARNING_PREFER_LOCAL_OBJECTS
-	std::shared_ptr<DeviceMap> current = std::atomic_load(&deviceDataSnapshot);
-	if (!current)
-		current = std::make_shared<DeviceMap>();
-	std::shared_ptr<DeviceMap> updated = std::make_shared<DeviceMap>(*current);
-
-	DeviceNoteData& deviceData = (*updated)[deviceID];
-	deviceData.noteInputs[noteInputIndex].filters = std::move(parsed);
-	deviceData.BuildFilterLookup();
-
-	std::atomic_store(&deviceDataSnapshot, updated);
+	midiInputRegistry.SetFilters(deviceID, gsl::narrow_cast<size_t>(noteInputIndex), std::move(parsed));
 }
 
 
@@ -588,18 +558,7 @@ static void SetKeyTranslationTableCPP(JNIEnv* env, jobject object, jint deviceID
 	if (!CopyJIntArray128(env, table, parsed))
 		return;
 
-	const std::lock_guard<std::mutex> lock(deviceDataMutex);
-	std::shared_ptr<DeviceMap> current = std::atomic_load(&deviceDataSnapshot);
-	if (!current)
-		current = std::make_shared<DeviceMap>();
-	std::shared_ptr<DeviceMap> updated = std::make_shared<DeviceMap>(*current);
-
-	DeviceNoteData& deviceData = (*updated)[deviceID];
-	NoteInputData& noteData = deviceData.noteInputs[noteInputIndex];
-	noteData.keyTable = parsed;
-	deviceData.BuildKeyLookup();
-
-	std::atomic_store(&deviceDataSnapshot, updated);
+	midiInputRegistry.SetKeyTable(deviceID, gsl::narrow_cast<size_t>(noteInputIndex), parsed);
 }
 
 
@@ -625,18 +584,7 @@ static void SetVelocityTranslationTableCPP(JNIEnv* env, jobject object, jint dev
 	if (!CopyJIntArray128(env, table, parsed))
 		return;
 
-	const std::lock_guard<std::mutex> lock(deviceDataMutex);
-	std::shared_ptr<DeviceMap> current = std::atomic_load(&deviceDataSnapshot);
-	if (!current)
-		current = std::make_shared<DeviceMap>();
-	std::shared_ptr<DeviceMap> updated = std::make_shared<DeviceMap>(*current);
-
-	DeviceNoteData& deviceData = (*updated)[deviceID];
-	NoteInputData& noteData = deviceData.noteInputs[noteInputIndex];
-	noteData.velocityTable = parsed;
-	deviceData.BuildVelocityLookup();
-
-	std::atomic_store(&deviceDataSnapshot, updated);
+	midiInputRegistry.SetVelocityTable(deviceID, gsl::narrow_cast<size_t>(noteInputIndex), parsed);
 }
 
 
@@ -917,6 +865,28 @@ project_config_extension_t pcreg =
 
 
 /**
+ * Check if a MIDI message matches one of the filters which also check the 2nd data byte.
+ *
+ * @param filters The filters (status, data1, data2)
+ * @param status The status byte of the message
+ * @param data1 The 1st data byte of the message
+ * @param data2 The 2nd data byte of the message
+ * @return True if one of the filters matches
+ */
+inline static bool MatchesExactFilter(const std::vector<std::array<unsigned char, 3>>& filters, unsigned char status, unsigned char data1, unsigned char data2) noexcept
+{
+	for (const auto& filter : filters)
+	{
+		// Do not use gsl:at for performance reasons!
+		DISABLE_WARNING_USE_GSL_AT
+		if (filter[0] == status && filter[1] == data1 && filter[2] == data2)
+			return true;
+	}
+	return false;
+}
+
+
+/**
  * Matches the incoming MIDI event against the registered note input filters.
  *
  * @param deviceData The ID of the device to which to match the event
@@ -944,7 +914,7 @@ inline static bool ProcessMidiEvents(const DeviceNoteData& deviceData, MIDI_even
 		// If this becomes a use-case it would need to be implemented with a pre-allocated pool or ring 
 		// buffer of MIDI_event_t
 
-		if (deviceData.filterMatch[noteIdx][status][data1])
+		if (deviceData.filterMatch[noteIdx][status][data1] || MatchesExactFilter(deviceData.exactFilterMatch[noteIdx], status, data1, data2))
 		{
 			if (isNote)
 			{
@@ -972,9 +942,75 @@ static void OnExit() noexcept
 
 
 /**
- * Audio hook. Reads from registered MIDI inputs and queues the events to be sent to Java as well
- * as matching them against the registered note input filters and sends the matches to Reaper.
- * Adds additional MIDI events intended for Reaper.
+ * Reads the events of a MIDI input and queues them to be sent to Java as well as matching them against
+ * the registered note input filters. Only the matches are kept for Reaper. Adds the events from Java
+ * intended for Reaper. Called on the audio thread, must neither block nor allocate.
+ *
+ * @param surface The surface
+ * @param deviceID The ID of the MIDI input
+ * @param deviceData The note input data of the MIDI input
+ */
+static void ProcessMidiInput(DrivenByMossSurface& surface, int deviceID, const DeviceNoteData& deviceData) noexcept
+{
+	midi_Input* midiin = GetMidiInput(deviceID);
+	if (!midiin)
+		return;
+
+	MIDI_eventlist* list = midiin->GetReadBuf();
+	if (!list)
+		return;
+
+	int position = 0;
+	int nextPosition = 0;
+	MIDI_event_t* event;
+	// Copy the events out of the audio thread to be sent to the Java side
+	while ((event = list->EnumItems(&nextPosition)) != nullptr)
+	{
+		const int size = event->size;
+		if (size == 0)
+		{
+			position = nextPosition;
+			continue;
+		}
+
+		if (size > 3)
+		{
+			surface.EnqueueIncomingMidi(deviceID, event->midi_message, event->size);
+			position = nextPosition;
+			continue;
+		}
+
+		const uint8_t status = event->midi_message[0];
+		// Ignore active sensing
+		if (status == 0 || status == 0xFE)
+		{
+			position = nextPosition;
+			continue;
+		}
+
+		const uint8_t data1 = (size > 1) ? event->midi_message[1] : 0;
+		const uint8_t data2 = (size > 2) ? event->midi_message[2] : 0;
+		// Java expects always 3 bytes for short messages
+		const uint8_t shortMessage[3] = { status, data1, data2 };
+		DISABLE_WARNING_ARRAY_POINTER_DECAY
+		surface.EnqueueIncomingMidi(deviceID, shortMessage, 3);
+		// Apply note input filters
+		if (!ProcessMidiEvents(deviceData, event))
+		{
+			list->DeleteItem(position);
+			nextPosition = position;
+		}
+		else
+			position = nextPosition;
+	}
+
+	// Add events to be sent to Reaper
+	localMidiEventDispatcher.AddEvents(deviceID, list);
+}
+
+
+/**
+ * Audio hook. Processes the events of all active MIDI inputs.
  * The method is called before and after the update of the audio buffer
  *
  * @param isPost True if the call is after the update of the audio buffer
@@ -990,74 +1026,15 @@ static void OnAudioBuffer(bool isPost, int len, double srate, struct audio_hook_
 	if (!surface.IsAvailable())
 		return;
 
-	const std::shared_ptr<DeviceSet> midiInputs = std::atomic_load(&activeMidiInputs);
-	for (const auto& deviceID : *midiInputs)
+	localMidiEventDispatcher.BeginAudioBuffer();
+
+	const ActiveMidiInputs* midiInputs = midiInputRegistry.BeginAudioBuffer();
+	if (midiInputs != nullptr)
 	{
-		midi_Input* midiin = GetMidiInput(deviceID);
-		if (!midiin)
-			continue;
-
-		auto snapshot = std::atomic_load(&deviceDataSnapshot);
-		if (!snapshot)
-			continue;
-
-		const auto deviceIt = snapshot->find(deviceID);
-		if (deviceIt == snapshot->end())
-			continue;
-
-		MIDI_eventlist* list = midiin->GetReadBuf();
-		if (!list)
-			continue;
-
-		const auto& deviceData = deviceIt->second;
-
-		int position = 0;
-		int nextPosition = 0;
-		MIDI_event_t* event;
-		// Copy the events out of the audio thread to be sent to the Java side
-		while ((event = list->EnumItems(&nextPosition)) != nullptr)
-		{
-			const int size = event->size;
-			if (size == 0)
-			{
-				position = nextPosition;
-				continue;
-			}
-
-			if (size > 3)
-			{
-				if (size < 1024)
-					surface->EnqueueSysex1k(deviceID, event->midi_message, event->size);
-				else
-					surface->EnqueueSysex64k(deviceID, event->midi_message, event->size);
-				position = nextPosition;
-				continue;
-			}
-
-			const uint8_t status = event->midi_message[0];
-			// Ignore active sensing
-			if (status == 0 || status == 0xFE)
-			{
-				position = nextPosition;
-				continue;
-			}
-
-			const uint8_t data1 = (size > 1) ? event->midi_message[1] : 0;
-			const uint8_t data2 = (size > 2) ? event->midi_message[2] : 0;
-			surface->EnqueueMidi3(deviceID, status, data1, data2);
-			// Apply note input filters
-			if (!ProcessMidiEvents(deviceData, event))
-			{
-				list->DeleteItem(position);
-				nextPosition = position;
-			}
-			else
-				position = nextPosition;
-		}
-
-		// Add events to be sent to Reaper
-		localMidiEventDispatcher.ProcessDeviceQueue(deviceID, list);
+		for (const ActiveMidiInput& midiInput : *midiInputs)
+			ProcessMidiInput(*surface.operator->(), midiInput.deviceID, *midiInput.noteData);
 	}
+	midiInputRegistry.EndAudioBuffer();
 }
 
 
@@ -1145,7 +1122,6 @@ extern "C"
 
 		pluginInstanceHandle = hInstance;
 		ReaperUtils::mainWindowHandle = rec->hwnd_main;
-		deviceDataSnapshot = std::make_shared<DeviceMap>();
 
 		if (rec->caller_version != REAPER_PLUGIN_VERSION || rec->GetFunc == nullptr)
 			return 0;

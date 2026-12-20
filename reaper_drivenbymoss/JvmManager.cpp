@@ -607,7 +607,7 @@ void JvmManager::SetFormattedDocumentSettings(const std::string& data)
  * @param size The number of bytes of the MIDI message
  */
 DISABLE_WARNING_CAN_BE_CONST
-void JvmManager::OnMIDIEvent(int deviceID, unsigned char* message, int size)
+void JvmManager::OnMIDIEvent(int deviceID, const unsigned char* message, int size)
 {
 	JNIEnv* env = this->GetEnv();
 	if (env == nullptr)
@@ -615,7 +615,7 @@ void JvmManager::OnMIDIEvent(int deviceID, unsigned char* message, int size)
 	jbyteArray jMessage = env->NewByteArray(size);
 	if (jMessage == nullptr)
 		return;
-	env->SetByteArrayRegion(jMessage, 0, size, reinterpret_cast<jbyte*>(message));
+	env->SetByteArrayRegion(jMessage, 0, size, reinterpret_cast<const jbyte*>(message));
 	env->CallStaticVoidMethod(this->controllerClass, this->methodIDOnMIDIEvent, deviceID, jMessage);
 	env->DeleteLocalRef(jMessage);
 	this->HandleException(*env, "ERROR: Could not call onMIDIEvent.");

@@ -59,7 +59,7 @@ public:
 	jobject CreateTreeMap(JNIEnv& env);
 	void AddToTreeMap(JNIEnv& env, jobject treeMap, jint key, const std::string& value);
 
-	void OnMIDIEvent(int deviceID, unsigned char* message, int size);
+	void OnMIDIEvent(int deviceID, const unsigned char* message, int size);
 
 private:
 	std::string javaHomePath;
