@@ -23,6 +23,8 @@
 		8554F22620F40E4000F5FF39 /* TrackProcessor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8554F20520F40E3C00F5FF39 /* TrackProcessor.cpp */; };
 		8554F22720F40E4000F5FF39 /* TransportProcessor.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554F20620F40E3C00F5FF39 /* TransportProcessor.h */; };
 		8554F22820F40E4000F5FF39 /* DrivenByMossSurface.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554F20720F40E3C00F5FF39 /* DrivenByMossSurface.h */; };
+		8554DB012EF5000100F5FF39 /* ChildProcess.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8554DA012EF5000100F5FF39 /* ChildProcess.cpp */; };
+		8554DB022EF5000100F5FF39 /* JavaProcess.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8554DA022EF5000100F5FF39 /* JavaProcess.cpp */; };
 		8554F22920F40E4000F5FF39 /* JvmManager.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8554F20820F40E3C00F5FF39 /* JvmManager.cpp */; };
 		8554F22A20F40E4000F5FF39 /* MastertrackProcessor.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554F20920F40E3D00F5FF39 /* MastertrackProcessor.h */; };
 		8554F22B20F40E4000F5FF39 /* Model.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554F20A20F40E3D00F5FF39 /* Model.h */; };
@@ -31,6 +33,11 @@
 		8554F22F20F40E4000F5FF39 /* TrackProcessor.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554F20E20F40E3D00F5FF39 /* TrackProcessor.h */; };
 		8554F23020F40E4000F5FF39 /* DeviceProcessor.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554F20F20F40E3D00F5FF39 /* DeviceProcessor.h */; };
 		8554F23120F40E4000F5FF39 /* OscProcessor.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554F21020F40E3E00F5FF39 /* OscProcessor.h */; };
+		8554DB032EF5000100F5FF39 /* BackendFunctions.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554DA032EF5000100F5FF39 /* BackendFunctions.h */; };
+		8554DB042EF5000100F5FF39 /* ChildProcess.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554DA042EF5000100F5FF39 /* ChildProcess.h */; };
+		8554DB052EF5000100F5FF39 /* JavaBackend.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554DA052EF5000100F5FF39 /* JavaBackend.h */; };
+		8554DB062EF5000100F5FF39 /* JavaProcess.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554DA062EF5000100F5FF39 /* JavaProcess.h */; };
+		8554DB072EF5000100F5FF39 /* Protocol.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554DA072EF5000100F5FF39 /* Protocol.h */; };
 		8554F23220F40E4000F5FF39 /* JvmManager.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554F21120F40E3E00F5FF39 /* JvmManager.h */; };
 		8554F23420F40E4000F5FF39 /* Model.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8554F21320F40E3E00F5FF39 /* Model.cpp */; };
 		8554F23620F40E4000F5FF39 /* OscParser.h in Headers */ = {isa = PBXBuildFile; fileRef = 8554F21520F40E3E00F5FF39 /* OscParser.h */; };
@@ -98,6 +105,8 @@
 		8554F20520F40E3C00F5FF39 /* TrackProcessor.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = TrackProcessor.cpp; path = ../reaper_drivenbymoss/TrackProcessor.cpp; sourceTree = "<group>"; };
 		8554F20620F40E3C00F5FF39 /* TransportProcessor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = TransportProcessor.h; path = ../reaper_drivenbymoss/TransportProcessor.h; sourceTree = "<group>"; };
 		8554F20720F40E3C00F5FF39 /* DrivenByMossSurface.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = DrivenByMossSurface.h; path = ../reaper_drivenbymoss/DrivenByMossSurface.h; sourceTree = "<group>"; };
+		8554DA012EF5000100F5FF39 /* ChildProcess.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = ChildProcess.cpp; path = ../reaper_drivenbymoss/ChildProcess.cpp; sourceTree = "<group>"; };
+		8554DA022EF5000100F5FF39 /* JavaProcess.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = JavaProcess.cpp; path = ../reaper_drivenbymoss/JavaProcess.cpp; sourceTree = "<group>"; };
 		8554F20820F40E3C00F5FF39 /* JvmManager.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = JvmManager.cpp; path = ../reaper_drivenbymoss/JvmManager.cpp; sourceTree = "<group>"; };
 		8554F20920F40E3D00F5FF39 /* MastertrackProcessor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = MastertrackProcessor.h; path = ../reaper_drivenbymoss/MastertrackProcessor.h; sourceTree = "<group>"; };
 		8554F20A20F40E3D00F5FF39 /* Model.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = Model.h; path = ../reaper_drivenbymoss/Model.h; sourceTree = "<group>"; };
@@ -106,6 +115,11 @@
 		8554F20E20F40E3D00F5FF39 /* TrackProcessor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = TrackProcessor.h; path = ../reaper_drivenbymoss/TrackProcessor.h; sourceTree = "<group>"; };
 		8554F20F20F40E3D00F5FF39 /* DeviceProcessor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = DeviceProcessor.h; path = ../reaper_drivenbymoss/DeviceProcessor.h; sourceTree = "<group>"; };
 		8554F21020F40E3E00F5FF39 /* OscProcessor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = OscProcessor.h; path = ../reaper_drivenbymoss/OscProcessor.h; sourceTree = "<group>"; };
+		8554DA032EF5000100F5FF39 /* BackendFunctions.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = BackendFunctions.h; path = ../reaper_drivenbymoss/BackendFunctions.h; sourceTree = "<group>"; };
+		8554DA042EF5000100F5FF39 /* ChildProcess.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = ChildProcess.h; path = ../reaper_drivenbymoss/ChildProcess.h; sourceTree = "<group>"; };
+		8554DA052EF5000100F5FF39 /* JavaBackend.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = JavaBackend.h; path = ../reaper_drivenbymoss/JavaBackend.h; sourceTree = "<group>"; };
+		8554DA062EF5000100F5FF39 /* JavaProcess.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = JavaProcess.h; path = ../reaper_drivenbymoss/JavaProcess.h; sourceTree = "<group>"; };
+		8554DA072EF5000100F5FF39 /* Protocol.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = Protocol.h; path = ../reaper_drivenbymoss/Protocol.h; sourceTree = "<group>"; };
 		8554F21120F40E3E00F5FF39 /* JvmManager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = JvmManager.h; path = ../reaper_drivenbymoss/JvmManager.h; sourceTree = "<group>"; };
 		8554F21320F40E3E00F5FF39 /* Model.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = Model.cpp; path = ../reaper_drivenbymoss/Model.cpp; sourceTree = "<group>"; };
 		8554F21520F40E3E00F5FF39 /* OscParser.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = OscParser.h; path = ../reaper_drivenbymoss/OscParser.h; sourceTree = "<group>"; };
@@ -196,6 +210,8 @@
 				8554F20420F40E3C00F5FF39 /* FunctionExecutor.cpp */,
 				854C52C625869DC5008D4F61 /* GrooveProcessor.cpp */,
 				85DC73E72422BBCA006F7BCD /* IniFileProcessor.cpp */,
+				8554DA012EF5000100F5FF39 /* ChildProcess.cpp */,
+				8554DA022EF5000100F5FF39 /* JavaProcess.cpp */,
 				8554F20820F40E3C00F5FF39 /* JvmManager.cpp */,
 				858F79F021558EA300488951 /* Marker.cpp */,
 				850C4C47212017370059A6B0 /* MarkerProcessor.cpp */,
@@ -227,6 +243,11 @@
 				854C52C525869DC5008D4F61 /* GrooveProcessor.h */,
 				85DC73EC2422BBCB006F7BCD /* IniFileProcessor.h */,
 				85DC73E52422BBCA006F7BCD /* jniwrapper.h */,
+				8554DA032EF5000100F5FF39 /* BackendFunctions.h */,
+				8554DA042EF5000100F5FF39 /* ChildProcess.h */,
+				8554DA052EF5000100F5FF39 /* JavaBackend.h */,
+				8554DA062EF5000100F5FF39 /* JavaProcess.h */,
+				8554DA072EF5000100F5FF39 /* Protocol.h */,
 				8554F21120F40E3E00F5FF39 /* JvmManager.h */,
 				858F79FF21558EB600488951 /* Marker.h */,
 				850C4C48212017380059A6B0 /* MarkerProcessor.h */,
@@ -287,6 +308,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				85DC73F72422BBCB006F7BCD /* IniFileProcessor.h in Headers */,
+				8554DB032EF5000100F5FF39 /* BackendFunctions.h in Headers */,
+				8554DB042EF5000100F5FF39 /* ChildProcess.h in Headers */,
+				8554DB052EF5000100F5FF39 /* JavaBackend.h in Headers */,
+				8554DB062EF5000100F5FF39 /* JavaProcess.h in Headers */,
+				8554DB072EF5000100F5FF39 /* Protocol.h in Headers */,
 				8554F23220F40E4000F5FF39 /* JvmManager.h in Headers */,
 				858F7A0A21558EBC00488951 /* StringUtils.h in Headers */,
 				850C4C4A2120173A0059A6B0 /* MarkerProcessor.h in Headers */,
@@ -409,6 +435,8 @@
 				8554F21F20F40E4000F5FF39 /* dllmain.cpp in Sources */,
 				85CED11C236E3728006C2036 /* NoteRepeatProcessor.cpp in Sources */,
 				8554F23720F40E4000F5FF39 /* stdafx.cpp in Sources */,
+				8554DB012EF5000100F5FF39 /* ChildProcess.cpp in Sources */,
+				8554DB022EF5000100F5FF39 /* JavaProcess.cpp in Sources */,
 				8554F22920F40E4000F5FF39 /* JvmManager.cpp in Sources */,
 				8554F23820F40E4000F5FF39 /* ClipProcessor.cpp in Sources */,
 				85647DC424BFB2FA00576420 /* ActionProcessor.cpp in Sources */,

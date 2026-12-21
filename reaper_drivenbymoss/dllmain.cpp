@@ -18,8 +18,11 @@
 
 #include "resource.h"
 
+#include "BackendFunctions.h"
 #include "CodeAnalysis.h"
 #include "DrivenByMossSurface.h"
+#include "JavaProcess.h"
+#include "JvmManager.h"
 #include "LocalMidiEventDispatcher.h"
 #include "MidiProcessingStructures.h"
 #include "ReaDebug.h"
@@ -40,8 +43,8 @@ gaccel_register_t openDBMProjectWindowAccel = { {0,0,0}, "DrivenByMoss: Open the
 gaccel_register_t openDBMParameterWindowAccel = { {0,0,0}, "DrivenByMoss: Open the parameter settings window." };
 gaccel_register_t restartControllersAccel = { {0,0,0}, "DrivenByMoss: Restart all controllers." };
 
-// Access to Java side via JNI
-std::unique_ptr <JvmManager> jvmManager;
+// Access to the Java side, either in its own process or via JNI
+std::unique_ptr<JavaBackend> jvmManager;
 
 // The audio hook for MIDI communication
 audio_hook_register_t audioHook;
@@ -53,250 +56,79 @@ MidiInputRegistry midiInputRegistry;
 LocalMidiEventDispatcher localMidiEventDispatcher{};
 
 
-/**
- * Java callback for an OSC style command to be executed in Reaper without a parameter.
- *
- * @param env       The JNI environment
- * @param object    The JNI object
- * @param processor The processor to execute the command
- * @param command   The command to execute
- */
-static void ProcessNoArgCPP(JNIEnv* env, jobject object, jstring processor, jstring command)
+void BackendFunctions::ProcessNoArg(const std::string& processor, const std::string& command)
 {
 	const SurfaceAccess surface;
-	if (env == nullptr || !surface.IsAvailable())
-		return;
-	const char* proc = env->GetStringUTFChars(processor, nullptr);
-	if (proc == nullptr)
-		return;
-	const char* cmd = command == nullptr ? nullptr : env->GetStringUTFChars(command, nullptr);
-	std::string procstr(proc);
-	std::string path(cmd == nullptr ? "" : cmd);
-	surface->GetOscParser().Process(procstr, path);
-	env->ReleaseStringUTFChars(processor, proc);
-	if (cmd != nullptr)
-		env->ReleaseStringUTFChars(command, cmd);
+	if (surface.IsAvailable())
+		surface->GetOscParser().Process(processor, command);
 }
 
 
-/**
- * Java callback for an OSC style command to be executed in Reaper with a string parameter.
- *
- * @param env       The JNI environment
- * @param object    The JNI object
- * @param processor The processor to execute the command
- * @param command   The command to execute
- * @param value     The string value
- */
-static void ProcessStringArgCPP(JNIEnv* env, jobject object, jstring processor, jstring command, jstring value)
+void BackendFunctions::ProcessStringArg(const std::string& processor, const std::string& command, const std::string& value)
 {
 	const SurfaceAccess surface;
-	if (env == nullptr || !surface.IsAvailable())
-		return;
-	const char* proc = env->GetStringUTFChars(processor, nullptr);
-	if (proc == nullptr)
-		return;
-	const char* val = env->GetStringUTFChars(value, nullptr);
-	if (val == nullptr)
-	{
-		env->ReleaseStringUTFChars(processor, proc);
-		return;
-	}
-	const char* cmd = command == nullptr ? nullptr : env->GetStringUTFChars(command, nullptr);
-	std::string procstr(proc);
-	std::string path(cmd == nullptr ? "" : cmd);
-	std::string valueString(val);
-	surface->GetOscParser().Process(procstr, path, valueString);
-	env->ReleaseStringUTFChars(value, val);
-	env->ReleaseStringUTFChars(processor, proc);
-	if (cmd != nullptr)
-		env->ReleaseStringUTFChars(command, cmd);
+	if (surface.IsAvailable())
+		surface->GetOscParser().Process(processor, command, value);
 }
 
 
-/**
- * Java callback for an OSC style command to be executed in Reaper with several string parameters.
- *
- * @param env       The JNI environment
- * @param object    The JNI object
- * @param processor The processor to execute the command
- * @param command   The command to execute
- * @param values    The string values
- */
-static void ProcessStringArgsCPP(JNIEnv* env, jobject object, jstring processor, jstring command, jobjectArray values)
+void BackendFunctions::ProcessStringArgs(const std::string& processor, const std::string& command, std::vector<std::string>& values)
 {
 	const SurfaceAccess surface;
-	if (env == nullptr || !surface.IsAvailable())
-		return;
-
-	const char* proc = env->GetStringUTFChars(processor, nullptr);
-	if (proc == nullptr)
-		return;
-
-	const int stringCount = env->GetArrayLength(values);
-	std::vector<std::string> parameters;
-	for (int i = 0; i < stringCount; i++)
-	{
-		jobject objectValue = env->GetObjectArrayElement(values, i);
-		if (objectValue == nullptr)
-			continue;
-		// jobject is not polymorphic
-		DISABLE_WARNING_NO_STATIC_DOWNCAST
-		jstring value = static_cast<jstring>(objectValue);
-		const char* val = env->GetStringUTFChars(value, nullptr);
-		if (val != nullptr)
-		{
-			parameters.push_back(val);
-			env->ReleaseStringUTFChars(value, val);
-		}
-		env->DeleteLocalRef(objectValue);
-	}
-
-	const char* cmd = command == nullptr ? nullptr : env->GetStringUTFChars(command, nullptr);
-
-	std::string procstr(proc);
-	std::string path(cmd == nullptr ? "" : cmd);
-
-	surface->GetOscParser().Process(procstr, path, parameters);
-
-	env->ReleaseStringUTFChars(processor, proc);
-	if (cmd != nullptr)
-		env->ReleaseStringUTFChars(command, cmd);
+	if (surface.IsAvailable())
+		surface->GetOscParser().Process(processor, command, values);
 }
 
 
-/**
- * Java callback for an OSC style command to be executed in Reaper with an integer parameter.
- *
- * @param env       The JNI environment
- * @param object    The JNI object
- * @param processor The processor to execute the command
- * @param command   The command to execute
- * @param value     The integer value
- */
-static void ProcessIntArgCPP(JNIEnv* env, jobject object, jstring processor, jstring command, jint value)
+void BackendFunctions::ProcessIntArg(const std::string& processor, const std::string& command, int value)
 {
 	const SurfaceAccess surface;
-	if (env == nullptr || !surface.IsAvailable())
-		return;
-	const char* proc = env->GetStringUTFChars(processor, nullptr);
-	if (proc == nullptr)
-		return;
-	const char* cmd = command == nullptr ? nullptr : env->GetStringUTFChars(command, nullptr);
-	std::string procstr(proc);
-	std::string path(cmd == nullptr ? "" : cmd);
-	surface->GetOscParser().Process(procstr, path, gsl::narrow_cast<int> (value));
-	env->ReleaseStringUTFChars(processor, proc);
-	if (cmd != nullptr)
-		env->ReleaseStringUTFChars(command, cmd);
+	if (surface.IsAvailable())
+		surface->GetOscParser().Process(processor, command, value);
 }
 
 
-/**
- * Java callback for an OSC style command to be executed in Reaper with a double parameter.
- *
- * @param env       The JNI environment
- * @param object    The JNI object
- * @param processor The processor to execute the command
- * @param command   The command to execute
- * @param value     The double value
- */
-static void ProcessDoubleArgCPP(JNIEnv* env, jobject object, jstring processor, jstring command, jdouble value)
+void BackendFunctions::ProcessDoubleArg(const std::string& processor, const std::string& command, double value)
 {
 	const SurfaceAccess surface;
-	if (env == nullptr || !surface.IsAvailable())
-		return;
-	const char* proc = env->GetStringUTFChars(processor, nullptr);
-	if (proc == nullptr)
-		return;
-	const char* cmd = command == nullptr ? nullptr : env->GetStringUTFChars(command, nullptr);
-	std::string procstr(proc);
-	std::string path(cmd == nullptr ? "" : cmd);
-	surface->GetOscParser().Process(procstr, path, value);
-	env->ReleaseStringUTFChars(processor, proc);
-	if (cmd != nullptr)
-		env->ReleaseStringUTFChars(command, cmd);
+	if (surface.IsAvailable())
+		surface->GetOscParser().Process(processor, command, value);
 }
 
 
-/**
- * Java callback to dis-/enable updates for a specific processor.
- *
- * @param env       The JNI environment
- * @param object    The JNI object
- * @param processor The processor to delay
- * @param enable    True to enable updates for the processor
- */
-static void EnableUpdatesCPP(JNIEnv* env, jobject object, jstring processor, jboolean enable)
+void BackendFunctions::EnableUpdates(const std::string& processor, bool enable)
 {
 	const SurfaceAccess surface;
-	if (env == nullptr || !surface.IsAvailable())
+	if (!surface.IsAvailable())
 		return;
-	const char* proc = env->GetStringUTFChars(processor, nullptr);
-	if (proc == nullptr)
-		return;
-	std::string procstr(proc);
-	surface->GetDataCollector().EnableUpdate(procstr, enable);
-	env->ReleaseStringUTFChars(processor, proc);
+	std::string name{ processor };
+	surface->GetDataCollector().EnableUpdate(name, enable);
 }
 
 
-/**
- * Java callback to delay updates for a specific processor. Use to prevent that Reaper sends old
- * values before the latest ones are applied.
- *
- * @param env       The JNI environment
- * @param object    The JNI object
- * @param processor The processor to delay
- */
-static void DelayUpdatesCPP(JNIEnv* env, jobject object, jstring processor)
+void BackendFunctions::DelayUpdates(const std::string& processor)
 {
 	const SurfaceAccess surface;
-	if (env == nullptr || !surface.IsAvailable())
+	if (!surface.IsAvailable())
 		return;
-	const char* proc = env->GetStringUTFChars(processor, nullptr);
-	if (proc == nullptr)
-		return;
-	std::string procstr(proc);
-	surface->GetDataCollector().DelayUpdate(procstr);
-	env->ReleaseStringUTFChars(processor, proc);
+	std::string name{ processor };
+	surface->GetDataCollector().DelayUpdate(name);
 }
 
 
-/**
- * Send a MIDI message to Reaper.
- *
- * @param env      The JNI environment
- * @param object   The JNI object
- * @param deviceID The index of the MIDI input device
- * @param status   MIDI status byte
- * @param data1    MIDI data byte 1
- * @param data2    MIDI data byte 2
- */
-static void ProcessMidiArgCPP(const JNIEnv* env, jobject object, jint deviceID, jint status, jint data1, jint data2)
+void BackendFunctions::ProcessMidiArg(int deviceID, int status, int data1, int data2)
 {
 	const SurfaceAccess surface;
-	if (env == nullptr || !surface.IsAvailable())
+	if (!surface.IsAvailable())
 		return;
 
 	localMidiEventDispatcher.Push(deviceID, gsl::narrow_cast<unsigned char>(status), gsl::narrow_cast<unsigned char>(data1), gsl::narrow_cast<unsigned char>(data2));
 }
 
 
-/**
- * Java callback to get all available MIDI inputs.
- *
- * @param env     The JNI environment
- * @param object  The JNI object
- * @return The TreeMap with all available MIDI inputs. The key holds the ID and the value the name.
- */
-static jobject GetMidiInputsCPP(JNIEnv* env, jobject object)
+std::map<int, std::string> BackendFunctions::GetMidiInputs()
 {
-	const SurfaceAccess surface;
-	if (env == nullptr || !surface.IsAvailable())
-		return nullptr;
-
-	jobject treeMap = surface->jvmManager->CreateTreeMap(*env);
+	std::map<int, std::string> devices;
 	const int numMidiInputs = GetNumMIDIInputs();
 	for (int deviceID = 0; deviceID < numMidiInputs; deviceID++)
 	{
@@ -308,31 +140,19 @@ static jobject GetMidiInputsCPP(JNIEnv* env, jobject object)
 		char buf[512];
 		DISABLE_WARNING_ARRAY_POINTER_DECAY
 		if (GetMIDIInputNameNoAlias(deviceID, buf, sizeof(buf)))
-			surface->jvmManager->AddToTreeMap(*env, treeMap, deviceID, buf);
+			devices[deviceID] = buf;
 	}
-
-	return treeMap;
+	return devices;
 }
 
 
-/**
- * Java callback to get all available MIDI outputs.
- *
- * @param env     The JNI environment
- * @param object  The JNI object
- * @return The TreeMap with all available MIDI outputs. The key holds the ID and the value the name.
- */
-static jobject GetMidiOutputsCPP(JNIEnv* env, jobject object)
+std::map<int, std::string> BackendFunctions::GetMidiOutputs()
 {
-	const SurfaceAccess surface;
-	if (env == nullptr || !surface.IsAvailable())
-		return nullptr;
-
-	jobject treeMap = surface->jvmManager->CreateTreeMap(*env);
+	std::map<int, std::string> devices;
 	const int numMidiOutputs = GetNumMIDIOutputs();
 	for (int deviceID = 0; deviceID < numMidiOutputs; deviceID++)
 	{
-		// Only add MIDI inputs which are open
+		// Only add MIDI outputs which are open
 		const midi_Output* midiout = GetMidiOutput(deviceID);
 		if (!midiout)
 			continue;
@@ -340,106 +160,47 @@ static jobject GetMidiOutputsCPP(JNIEnv* env, jobject object)
 		char buf[512];
 		DISABLE_WARNING_ARRAY_POINTER_DECAY
 		if (GetMIDIOutputNameNoAlias(deviceID, buf, sizeof(buf)))
-			surface->jvmManager->AddToTreeMap(*env, treeMap, deviceID, buf);
+			devices[deviceID] = buf;
 	}
-
-	return treeMap;
+	return devices;
 }
 
 
-/**
- * Add or remove a MIDI input to/from the active MIDI inputs.
- *
- * @param deviceID The ID of the MIDI input
- * @param isActive True to add the MIDI input otherwise it is removed
- */
-static void SetMidiInputActive(int deviceID, bool isActive)
+bool BackendFunctions::OpenMidiInput(int deviceID)
 {
-	midiInputRegistry.SetInputActive(deviceID, isActive);
+	if (deviceID < 0 || deviceID >= GetNumMIDIInputs())
+		return false;
+	midiInputRegistry.SetInputActive(deviceID, true);
+	return true;
 }
 
 
-/**
- * Java callback to open a MIDI input.
- *
- * @param env      The JNI environment
- * @param object   The JNI object
- * @param deviceID The ID of the MIDI input to open
- * @return True if the input was opened successfully
- */
-static jboolean OpenMidiInputCPP(JNIEnv* env, jobject object, jint deviceID)
-{
-	const int id = gsl::narrow_cast<int>(deviceID);
-	if (id >= 0 && id < GetNumMIDIInputs())
-	{
-		SetMidiInputActive(id, true);
-		return JNI_TRUE;
-	}
-	return JNI_FALSE;
-}
-
-
-/**
- * Java callback to open a MIDI output.
- *
- * @param env      The JNI environment
- * @param object   The JNI object
- * @param deviceID The ID of the MIDI output to open
- * @return True if the output was opened successfully
- */
-static jboolean OpenMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID)
+bool BackendFunctions::OpenMidiOutput(int deviceID)
 {
 	// Reaper has already opened the output, only check if it exists
-	const int id = gsl::narrow_cast<int>(deviceID);
-	return id >= 0 && id < GetNumMIDIOutputs() ? JNI_TRUE : JNI_FALSE;
+	return deviceID >= 0 && deviceID < GetNumMIDIOutputs();
 }
 
 
-/**
- * Java callback to close a MIDI input.
- *
- * @param env      The JNI environment
- * @param object   The JNI object
- * @param deviceID The ID of the MIDI input to close
- */
-static void CloseMidiInputCPP(JNIEnv* env, jobject object, jint deviceID)
+void BackendFunctions::CloseMidiInput(int deviceID)
 {
 	// The note inputs are created again when the input is opened
-	midiInputRegistry.RemoveInput(gsl::narrow_cast<int>(deviceID));
+	midiInputRegistry.RemoveInput(deviceID);
 }
 
 
-/**
- * Java callback to close a MIDI output.
- *
- * @param env      The JNI environment
- * @param object   The JNI object
- * @param deviceID The ID of the MIDI output to close
- */
-static void CloseMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID)
+void BackendFunctions::CloseMidiOutput(int deviceID)
 {
 	// Not used, the output is managed by Reaper
 }
 
 
-/**
- * Java callback to send a MIDI message to a MIDI output port.
- *
- * @param env      The JNI environment
- * @param object   The JNI object
- * @param deviceID The ID of the MIDI output to send the message to
- * @param data     The data of the message to send
- */
-static void SendMidiDataCPP(JNIEnv* env, jobject object, jint deviceID, jbyteArray data)
+void BackendFunctions::SendMidiData(int deviceID, std::vector<std::uint8_t> data)
 {
 	const SurfaceAccess surface;
-	if (env == nullptr || !surface.IsAvailable())
+	if (!surface.IsAvailable() || data.empty())
 		return;
-
-	const jsize length = env->GetArrayLength(data);
-	if (length <= 0)
-		return;
-	if (length > kSyx64k_Max)
+	if (data.size() > kSyx64k_Max)
 	{
 		ReaDebug::Log("DrivenByMoss: Attempt to send MIDI message greater 64k.\n");
 		return;
@@ -447,10 +208,16 @@ static void SendMidiDataCPP(JNIEnv* env, jobject object, jint deviceID, jbyteArr
 
 	MidiOutMessage message{};
 	message.deviceId = gsl::narrow_cast<uint32_t>(deviceID);
-	message.data.resize(length);
-	DISABLE_WARNING_REINTERPRET_CAST
-	env->GetByteArrayRegion(data, 0, length, reinterpret_cast<jbyte*>(message.data.data()));
+	message.data = std::move(data);
 	surface->EnqueueOutgoingMidi(std::move(message));
+}
+
+
+void BackendFunctions::FetchIncomingMidi(const std::function<void(int, const unsigned char*, int)>& handler)
+{
+	const SurfaceAccess surface;
+	if (surface.IsAvailable())
+		surface->FetchIncomingMidi(handler);
 }
 
 
@@ -476,44 +243,234 @@ static std::vector<unsigned char> ParseHexFilter(const std::string& hexStr)
 }
 
 
-/**
- * Set the MIDI filters for a note input.
- *
- * @param env            The JNI environment
- * @param object         The JNI object
- * @param deviceID       The ID of the MIDI input to which the note input belongs
- * @param noteInputIndex The index of the note input to which the filters belong
- */
-static void SetFiltersCPP(JNIEnv* env, jobject object, jint deviceID, jint noteInputIndex, jobjectArray filters)
+static bool IsValidNoteInput(int noteInputIndex) noexcept
 {
-	if (env == nullptr || noteInputIndex < 0 || noteInputIndex >= static_cast<int>(MAX_NOTE_INPUTS))
+	return noteInputIndex >= 0 && noteInputIndex < static_cast<int>(MAX_NOTE_INPUTS);
+}
+
+
+void BackendFunctions::SetNoteInputFilters(int deviceID, int noteInputIndex, const std::vector<std::string>& filters)
+{
+	if (!IsValidNoteInput(noteInputIndex))
 		return;
 
-	const jsize count = env->GetArrayLength(filters);
 	FilterSet parsed;
-
-	for (jsize i = 0; i < count; ++i)
+	for (std::string hex : filters)
 	{
-		jstring jStr = static_cast<jstring>(env->GetObjectArrayElement(filters, i));
-		if (jStr == nullptr)
-			continue;
-		const char* raw = env->GetStringUTFChars(jStr, nullptr);
-		if (raw == nullptr)
-		{
-			env->DeleteLocalRef(jStr);
-			continue;
-		}
-		std::string hex(raw);
-		env->ReleaseStringUTFChars(jStr, raw);
-		env->DeleteLocalRef(jStr);
-
 		// This parser expects 2, 4 or 6 characters (status, data1, data2)!
 		hex.erase(std::remove_if(hex.begin(), hex.end(), ::isspace), hex.end());
 		if (hex.length() == 2 || hex.length() == 4 || hex.length() == 6)
 			parsed.push_back(ParseHexFilter(hex));
 	}
 
-	midiInputRegistry.SetFilters(deviceID, gsl::narrow_cast<size_t>(noteInputIndex), std::move(parsed));
+	midiInputRegistry.SetFilters(deviceID, static_cast<size_t>(noteInputIndex), std::move(parsed));
+}
+
+
+void BackendFunctions::SetNoteInputKeyTranslationTable(int deviceID, int noteInputIndex, const std::array<int, 128>& table)
+{
+	if (!IsValidNoteInput(noteInputIndex))
+		return;
+	midiInputRegistry.SetKeyTable(deviceID, static_cast<size_t>(noteInputIndex), table);
+}
+
+
+void BackendFunctions::SetNoteInputVelocityTranslationTable(int deviceID, int noteInputIndex, const std::array<int, 128>& table)
+{
+	if (!IsValidNoteInput(noteInputIndex))
+		return;
+	midiInputRegistry.SetVelocityTable(deviceID, static_cast<size_t>(noteInputIndex), table);
+}
+
+
+// The JNI callbacks which are only used if Java runs inside of the Reaper process. They only convert the parameters
+
+
+/**
+ * Convert a Java string.
+ *
+ * @param env    The JNI environment
+ * @param text   The Java string, might be null
+ * @param result Where to store the converted string
+ * @return False if the string is null or could not be converted
+ */
+static bool ToString(JNIEnv* env, jstring text, std::string& result)
+{
+	if (env == nullptr || text == nullptr)
+		return false;
+	const char* chars = env->GetStringUTFChars(text, nullptr);
+	if (chars == nullptr)
+		return false;
+	result = chars;
+	env->ReleaseStringUTFChars(text, chars);
+	return true;
+}
+
+
+static std::vector<std::string> ToStrings(JNIEnv* env, jobjectArray values)
+{
+	std::vector<std::string> result;
+	const jsize count = env->GetArrayLength(values);
+	for (jsize i = 0; i < count; i++)
+	{
+		// jobject is not polymorphic
+		DISABLE_WARNING_NO_STATIC_DOWNCAST
+		jstring value = static_cast<jstring>(env->GetObjectArrayElement(values, i));
+		std::string text;
+		if (ToString(env, value, text))
+			result.push_back(text);
+		env->DeleteLocalRef(value);
+	}
+	return result;
+}
+
+
+static void ProcessNoArgCPP(JNIEnv* env, jobject object, jstring processor, jstring command)
+{
+	std::string proc;
+	std::string cmd;
+	if (!ToString(env, processor, proc))
+		return;
+	ToString(env, command, cmd);
+	BackendFunctions::ProcessNoArg(proc, cmd);
+}
+
+
+static void ProcessStringArgCPP(JNIEnv* env, jobject object, jstring processor, jstring command, jstring value)
+{
+	std::string proc;
+	std::string cmd;
+	std::string val;
+	if (!ToString(env, processor, proc) || !ToString(env, value, val))
+		return;
+	ToString(env, command, cmd);
+	BackendFunctions::ProcessStringArg(proc, cmd, val);
+}
+
+
+static void ProcessStringArgsCPP(JNIEnv* env, jobject object, jstring processor, jstring command, jobjectArray values)
+{
+	std::string proc;
+	std::string cmd;
+	if (!ToString(env, processor, proc))
+		return;
+	ToString(env, command, cmd);
+	std::vector<std::string> parameters = ToStrings(env, values);
+	BackendFunctions::ProcessStringArgs(proc, cmd, parameters);
+}
+
+
+static void ProcessIntArgCPP(JNIEnv* env, jobject object, jstring processor, jstring command, jint value)
+{
+	std::string proc;
+	std::string cmd;
+	if (!ToString(env, processor, proc))
+		return;
+	ToString(env, command, cmd);
+	BackendFunctions::ProcessIntArg(proc, cmd, gsl::narrow_cast<int>(value));
+}
+
+
+static void ProcessDoubleArgCPP(JNIEnv* env, jobject object, jstring processor, jstring command, jdouble value)
+{
+	std::string proc;
+	std::string cmd;
+	if (!ToString(env, processor, proc))
+		return;
+	ToString(env, command, cmd);
+	BackendFunctions::ProcessDoubleArg(proc, cmd, value);
+}
+
+
+static void EnableUpdatesCPP(JNIEnv* env, jobject object, jstring processor, jboolean enable)
+{
+	std::string proc;
+	if (ToString(env, processor, proc))
+		BackendFunctions::EnableUpdates(proc, enable);
+}
+
+
+static void DelayUpdatesCPP(JNIEnv* env, jobject object, jstring processor)
+{
+	std::string proc;
+	if (ToString(env, processor, proc))
+		BackendFunctions::DelayUpdates(proc);
+}
+
+
+static void ProcessMidiArgCPP(const JNIEnv* env, jobject object, jint deviceID, jint status, jint data1, jint data2)
+{
+	BackendFunctions::ProcessMidiArg(deviceID, status, data1, data2);
+}
+
+
+static jobject ToTreeMap(JNIEnv* env, const std::map<int, std::string>& devices)
+{
+	// Prevents that the JVM manager is deleted
+	const SurfaceAccess surface;
+	if (env == nullptr || !surface.IsAvailable())
+		return nullptr;
+	// The JNI callbacks are only used with this implementation
+	DISABLE_WARNING_NO_STATIC_DOWNCAST
+	JvmManager* manager = static_cast<JvmManager*>(surface->jvmManager.get());
+	jobject treeMap = manager->CreateTreeMap(*env);
+	for (const auto& device : devices)
+		manager->AddToTreeMap(*env, treeMap, device.first, device.second);
+	return treeMap;
+}
+
+
+static jobject GetMidiInputsCPP(JNIEnv* env, jobject object)
+{
+	return ToTreeMap(env, BackendFunctions::GetMidiInputs());
+}
+
+
+static jobject GetMidiOutputsCPP(JNIEnv* env, jobject object)
+{
+	return ToTreeMap(env, BackendFunctions::GetMidiOutputs());
+}
+
+
+static jboolean OpenMidiInputCPP(JNIEnv* env, jobject object, jint deviceID)
+{
+	return BackendFunctions::OpenMidiInput(gsl::narrow_cast<int>(deviceID)) ? JNI_TRUE : JNI_FALSE;
+}
+
+
+static jboolean OpenMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID)
+{
+	return BackendFunctions::OpenMidiOutput(gsl::narrow_cast<int>(deviceID)) ? JNI_TRUE : JNI_FALSE;
+}
+
+
+static void CloseMidiInputCPP(JNIEnv* env, jobject object, jint deviceID)
+{
+	BackendFunctions::CloseMidiInput(gsl::narrow_cast<int>(deviceID));
+}
+
+
+static void CloseMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID)
+{
+	BackendFunctions::CloseMidiOutput(gsl::narrow_cast<int>(deviceID));
+}
+
+
+static void SendMidiDataCPP(JNIEnv* env, jobject object, jint deviceID, jbyteArray data)
+{
+	if (env == nullptr)
+		return;
+	std::vector<std::uint8_t> bytes(env->GetArrayLength(data));
+	DISABLE_WARNING_REINTERPRET_CAST
+	env->GetByteArrayRegion(data, 0, static_cast<jsize>(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
+	BackendFunctions::SendMidiData(gsl::narrow_cast<int>(deviceID), std::move(bytes));
+}
+
+
+static void SetFiltersCPP(JNIEnv* env, jobject object, jint deviceID, jint noteInputIndex, jobjectArray filters)
+{
+	if (env != nullptr)
+		BackendFunctions::SetNoteInputFilters(deviceID, noteInputIndex, ToStrings(env, filters));
 }
 
 
@@ -536,55 +493,19 @@ inline static bool CopyJIntArray128(JNIEnv* env, jintArray arr, std::array<int, 
 }
 
 
-/**
- * Set the MIDI key translation table for a note input.
- *
- * @param env            The JNI environment
- * @param object         The JNI object
- * @param deviceID       The ID of the MIDI input to which the note input belongs
- * @param noteInputIndex The index of the note input to which the filters belong
- * @param table          The translation table which must contain 128 elements
- */
 static void SetKeyTranslationTableCPP(JNIEnv* env, jobject object, jint deviceID, jint noteInputIndex, jintArray table)
 {
-	if (env == nullptr || table == nullptr || noteInputIndex < 0 || noteInputIndex >= static_cast<int>(MAX_NOTE_INPUTS))
-		return;
-
-	const jsize len = env->GetArrayLength(table);
-	if (len != 128)
-		return;
-
 	std::array<int, 128> parsed;
-	if (!CopyJIntArray128(env, table, parsed))
-		return;
-
-	midiInputRegistry.SetKeyTable(deviceID, gsl::narrow_cast<size_t>(noteInputIndex), parsed);
+	if (CopyJIntArray128(env, table, parsed))
+		BackendFunctions::SetNoteInputKeyTranslationTable(deviceID, noteInputIndex, parsed);
 }
 
 
-/**
- * Set the MIDI velocity translation table for a note input.
- *
- * @param env            The JNI environment
- * @param object         The JNI object
- * @param deviceID       The ID of the MIDI input to which the note input belongs
- * @param noteInputIndex The index of the note input to which the filters belong
- * @param table          The translation table which must contain 128 elements
- */
 static void SetVelocityTranslationTableCPP(JNIEnv* env, jobject object, jint deviceID, jint noteInputIndex, jintArray table)
 {
-	if (env == nullptr || table == nullptr || noteInputIndex < 0 || noteInputIndex >= static_cast<int>(MAX_NOTE_INPUTS))
-		return;
-
-	const jsize len = env->GetArrayLength(table);
-	if (len != 128)
-		return;
-
 	std::array<int, 128> parsed;
-	if (!CopyJIntArray128(env, table, parsed))
-		return;
-
-	midiInputRegistry.SetVelocityTable(deviceID, gsl::narrow_cast<size_t>(noteInputIndex), parsed);
+	if (CopyJIntArray128(env, table, parsed))
+		BackendFunctions::SetNoteInputVelocityTranslationTable(deviceID, noteInputIndex, parsed);
 }
 
 
@@ -683,6 +604,69 @@ static WDL_DLGRET dlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
 
 /**
+ * Check if Java should run inside of the Reaper process. This was always the case before and can still be activated by
+ * adding the following lines to the file reaper-extstate.ini in the Reaper resource folder:
+ * [DrivenByMoss]
+ * jvm_in_process=1
+ *
+ * @return True to run it inside of the Reaper process otherwise it is started in its own process
+ */
+static bool IsJavaInReaperProcess() noexcept
+{
+	const char* value = GetExtState("DrivenByMoss", "jvm_in_process");
+	return value != nullptr && strcmp(value, "1") == 0;
+}
+
+
+/**
+ * Start Java inside of the Reaper process.
+ */
+static void StartJavaInReaperProcess()
+{
+	std::unique_ptr<JvmManager> manager = std::make_unique<JvmManager>(DEBUG_JAVA);
+
+	// Satisfying C API
+	DISABLE_WARNING_REINTERPRET_CAST
+	void* functions[18] = {
+		reinterpret_cast<void*>(&ProcessNoArgCPP),
+		reinterpret_cast<void*>(&ProcessStringArgCPP),
+		reinterpret_cast<void*>(&ProcessStringArgsCPP),
+		reinterpret_cast<void*>(&ProcessIntArgCPP),
+		reinterpret_cast<void*>(&ProcessDoubleArgCPP),
+		reinterpret_cast<void*>(&EnableUpdatesCPP),
+		reinterpret_cast<void*>(&DelayUpdatesCPP),
+		reinterpret_cast<void*>(&ProcessMidiArgCPP),
+		reinterpret_cast<void*>(&GetMidiInputsCPP),
+		reinterpret_cast<void*>(&GetMidiOutputsCPP),
+		reinterpret_cast<void*>(&OpenMidiInputCPP),
+		reinterpret_cast<void*>(&OpenMidiOutputCPP),
+		reinterpret_cast<void*>(&CloseMidiInputCPP),
+		reinterpret_cast<void*>(&CloseMidiOutputCPP),
+		reinterpret_cast<void*>(&SendMidiDataCPP),
+		reinterpret_cast<void*>(&SetFiltersCPP),
+		reinterpret_cast<void*>(&SetKeyTranslationTableCPP),
+		reinterpret_cast<void*>(&SetVelocityTranslationTableCPP)
+	};
+
+	// Must be available before Java is started since it is already accessed from there
+	JvmManager* jvm = manager.get();
+	jvmManager = std::move(manager);
+	jvm->Init(functions);
+}
+
+
+/**
+ * Start Java in its own process.
+ */
+static void StartJavaProcess()
+{
+	std::unique_ptr<JavaProcess> process = std::make_unique<JavaProcess>(DEBUG_JAVA);
+	process->Init();
+	jvmManager = std::move(process);
+}
+
+
+/**
  * Callback function for Reaper to create an instance of the extension.
  *
  * @param type_string  Unused
@@ -698,34 +682,10 @@ static IReaperControlSurface* createFunc(const char* type_string, const char* co
 	// we cannot create a new JVM, since this is only possible once!
 	if (ENABLE_JAVA && jvmManager == nullptr)
 	{
-		jvmManager = std::make_unique<JvmManager>(DEBUG_JAVA);
-		if (jvmManager == nullptr)
-			return nullptr;
-
-		// Satisfying C API
-		DISABLE_WARNING_REINTERPRET_CAST
-		void* functions[18] = {
-			reinterpret_cast<void*>(&ProcessNoArgCPP),
-			reinterpret_cast<void*>(&ProcessStringArgCPP),
-			reinterpret_cast<void*>(&ProcessStringArgsCPP),
-			reinterpret_cast<void*>(&ProcessIntArgCPP),
-			reinterpret_cast<void*>(&ProcessDoubleArgCPP),
-			reinterpret_cast<void*>(&EnableUpdatesCPP),
-			reinterpret_cast<void*>(&DelayUpdatesCPP),
-			reinterpret_cast<void*>(&ProcessMidiArgCPP),
-			reinterpret_cast<void*>(&GetMidiInputsCPP),
-			reinterpret_cast<void*>(&GetMidiOutputsCPP),
-			reinterpret_cast<void*>(&OpenMidiInputCPP),
-			reinterpret_cast<void*>(&OpenMidiOutputCPP),
-			reinterpret_cast<void*>(&CloseMidiInputCPP),
-			reinterpret_cast<void*>(&CloseMidiOutputCPP),
-			reinterpret_cast<void*>(&SendMidiDataCPP),
-			reinterpret_cast<void*>(&SetFiltersCPP),
-			reinterpret_cast<void*>(&SetKeyTranslationTableCPP),
-			reinterpret_cast<void*>(&SetVelocityTranslationTableCPP)
-		};
-
-		jvmManager->Init(functions);
+		if (IsJavaInReaperProcess())
+			StartJavaInReaperProcess();
+		else
+			StartJavaProcess();
 	}
 
 	ReaDebug::Log("DrivenByMoss: Creating surface.\n");
@@ -822,10 +782,13 @@ static void SaveExtensionConfig(ProjectStateContext* ctx, bool isUndo, struct pr
 	if (ctx == nullptr)
 		return;
 
-	if (!jvmManager || !jvmManager->IsRunning())
+	if (!jvmManager)
 		return;
 
+	// Returns the last known settings if the Java process is not available, otherwise they would get lost
 	std::string line = jvmManager->GetFormattedDocumentSettings();
+	if (line.empty() && !jvmManager->IsRunning())
+		return;
 
 	ctx->AddLine("<DRIVEN_BY_MOSS");
 	ctx->AddLine("%s", line.c_str());

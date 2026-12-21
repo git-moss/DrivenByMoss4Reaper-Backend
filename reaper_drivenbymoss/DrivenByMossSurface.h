@@ -5,12 +5,13 @@
 #define _DBM_DRIVENBYMOSSSURFACE_H_
 
 #include <atomic>
+#include <functional>
 #include <mutex>
 #include <gsl/span>
 
 #include "FunctionExecutor.h"
 #include "OscParser.h"
-#include "JvmManager.h"
+#include "JavaBackend.h"
 #include "DataCollector.h"
 #include "ReaderWriterQueue.h"
 #include "MidiMessages.h"
@@ -24,14 +25,16 @@ class DrivenByMossSurface : public IReaperControlSurface
 public:
 	bool isInfrastructureUp{ false };
 	bool isAudioClosedReported{ false };
-	bool isShutdown{ false };
-	std::unique_ptr<JvmManager>& jvmManager;
+	// Also read by the thread which forwards the MIDI messages to the Java process
+	std::atomic<bool> isShutdown{ false };
+	std::unique_ptr<JavaBackend>& jvmManager;
 
-	// Transfers incoming MIDI from the audio thread to Java (1 MB)
+	// Transfers incoming MIDI from the audio thread to Java (1 MB). The consumer is either the main thread or, if Java
+	// runs in its own process, the thread which sends the messages to it
 	MidiRingBuffer<1 << 20> incomingMidi;
 
 
-	DrivenByMossSurface(std::unique_ptr<JvmManager>& aJvmManager, midi_Output* (*aGetMidiOutput)(int idx));
+	DrivenByMossSurface(std::unique_ptr<JavaBackend>& aJvmManager, midi_Output* (*aGetMidiOutput)(int idx));
 	DrivenByMossSurface(const DrivenByMossSurface&) = delete;
 	DrivenByMossSurface& operator=(const DrivenByMossSurface&) = delete;
 	DrivenByMossSurface(DrivenByMossSurface&&) = delete;
@@ -100,6 +103,9 @@ public:
 
 	void SendMIDIEventsToOutputs();
 
+	// Hands over all MIDI messages which were received on the audio thread. Must always be called from the same thread
+	void FetchIncomingMidi(const std::function<void(int, const unsigned char*, int)>& handler);
+
 private:
 	std::mutex outgoingMidiMutex;
 	std::vector<MidiOutMessage> outgoingMidi;
@@ -118,7 +124,6 @@ private:
 		return this->dataCollector.CollectData(dump, this->oscParser.GetActionProcessor());
 	};
 
-	void SendMIDIEventsToJava();
 	void HandleCollectError(const char* message);
 
 	void HandleShortMidi(uint32_t deviceId, uint8_t status, uint8_t data1, uint8_t data2);

@@ -134,6 +134,8 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 set(Header_Files
     "../reaper_drivenbymoss/ActionProcessor.h"
     "../reaper_drivenbymoss/afxres.h"
+    "../reaper_drivenbymoss/BackendFunctions.h"
+    "../reaper_drivenbymoss/ChildProcess.h"
     "../reaper_drivenbymoss/ClipProcessor.h"
     "../reaper_drivenbymoss/CodeAnalysis.h"
     "../reaper_drivenbymoss/Collectors.h"
@@ -146,6 +148,8 @@ set(Header_Files
     "../reaper_drivenbymoss/FunctionExecutor.h"
     "../reaper_drivenbymoss/GrooveProcessor.h"
     "../reaper_drivenbymoss/IniFileProcessor.h"
+    "../reaper_drivenbymoss/JavaBackend.h"
+    "../reaper_drivenbymoss/JavaProcess.h"
     "../reaper_drivenbymoss/jniwrapper.h"
     "../reaper_drivenbymoss/JvmManager.h"
     "../reaper_drivenbymoss/LocalMidiEventDispatcher.h"
@@ -160,6 +164,7 @@ set(Header_Files
     "../reaper_drivenbymoss/OscProcessor.h"
     "../reaper_drivenbymoss/Parameter.h"
     "../reaper_drivenbymoss/ProjectProcessor.h"
+    "../reaper_drivenbymoss/Protocol.h"
     "../reaper_drivenbymoss/ReaDebug.h"
     "../reaper_drivenbymoss/ReaderWriterQueue.h"
     "../reaper_drivenbymoss/reaper_plugin.h"
@@ -182,6 +187,7 @@ source_group("Header Files" FILES ${Header_Files})
 
 set(Source_Files
     "../reaper_drivenbymoss/ActionProcessor.cpp"
+    "../reaper_drivenbymoss/ChildProcess.cpp"
     "../reaper_drivenbymoss/ClipProcessor.cpp"
     "../reaper_drivenbymoss/DataCollector.cpp"
     "../reaper_drivenbymoss/DeviceProcessor.cpp"
@@ -191,6 +197,7 @@ set(Source_Files
     "../reaper_drivenbymoss/FunctionExecutor.cpp"
     "../reaper_drivenbymoss/GrooveProcessor.cpp"
     "../reaper_drivenbymoss/IniFileProcessor.cpp"
+    "../reaper_drivenbymoss/JavaProcess.cpp"
     "../reaper_drivenbymoss/JvmManager.cpp"
     "../reaper_drivenbymoss/Marker.cpp"
     "../reaper_drivenbymoss/MarkerProcessor.cpp"

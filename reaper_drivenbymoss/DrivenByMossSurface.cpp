@@ -28,7 +28,7 @@ void SurfaceAccess::WaitUntilUnused() noexcept
  * Constructor.
  */
 DISABLE_WARNING_NO_REF_TO_UNIQUE_PTR
-DrivenByMossSurface::DrivenByMossSurface(std::unique_ptr<JvmManager>& aJvmManager, midi_Output* (*aGetMidiOutput)(int idx)) : jvmManager(aJvmManager), GetMidiOutput(aGetMidiOutput), model(functionExecutor)
+DrivenByMossSurface::DrivenByMossSurface(std::unique_ptr<JavaBackend>& aJvmManager, midi_Output* (*aGetMidiOutput)(int idx)) : jvmManager(aJvmManager), GetMidiOutput(aGetMidiOutput), model(functionExecutor)
 {
 	ReaDebug::setModel(&model);
 }
@@ -99,7 +99,17 @@ const char* DrivenByMossSurface::GetConfigString() noexcept
  */
 void DrivenByMossSurface::Run()
 {
-	if (this->jvmManager == nullptr || !this->jvmManager->IsRunning() || this->isShutdown)
+	if (this->jvmManager == nullptr || this->isShutdown)
+		return;
+
+	// The infrastructure must be started again if the Java process was restarted
+	if (this->jvmManager->CheckConnection())
+	{
+		this->isInfrastructureUp = false;
+		this->isAudioClosedReported = false;
+	}
+
+	if (!this->jvmManager->IsRunning())
 		return;
 
 	// Infrastructure needs to startup here to ensure that the Reaper audio layer is up 
@@ -126,7 +136,8 @@ void DrivenByMossSurface::Run()
 
 	try
 	{
-		this->SendMIDIEventsToJava();
+		if (!this->jvmManager->IsFetchingMIDI())
+			this->FetchIncomingMidi([this](int deviceID, const unsigned char* data, int size) { this->jvmManager->OnMIDIEvent(deviceID, data, size); });
 		this->SendMIDIEventsToOutputs();
 		this->functionExecutor.ExecuteFunctions();
 	}
@@ -263,14 +274,14 @@ void DrivenByMossSurface::OnTrackSelection(MediaTrack* trackid) noexcept
 }
 
 
-void DrivenByMossSurface::SendMIDIEventsToJava()
+void DrivenByMossSurface::FetchIncomingMidi(const std::function<void(int, const unsigned char*, int)>& handler)
 {
 	if (this->isShutdown)
 		return;
 
-	this->incomingMidi.PopAll([this](uint32_t deviceID, const uint8_t* data, uint32_t size)
+	this->incomingMidi.PopAll([&handler](uint32_t deviceID, const uint8_t* data, uint32_t size)
 		{
-			this->jvmManager->OnMIDIEvent(gsl::narrow_cast<int>(deviceID), data, gsl::narrow_cast<int>(size));
+			handler(gsl::narrow_cast<int>(deviceID), data, gsl::narrow_cast<int>(size));
 		});
 
 	const uint32_t dropped = this->incomingMidi.TakeDroppedCount();

@@ -178,6 +178,8 @@
     <ClCompile Include="..\reaper_drivenbymoss\FunctionExecutor.cpp" />
     <ClCompile Include="..\reaper_drivenbymoss\GrooveProcessor.cpp" />
     <ClCompile Include="..\reaper_drivenbymoss\IniFileProcessor.cpp" />
+    <ClCompile Include="..\reaper_drivenbymoss\ChildProcess.cpp" />
+    <ClCompile Include="..\reaper_drivenbymoss\JavaProcess.cpp" />
     <ClCompile Include="..\reaper_drivenbymoss\JvmManager.cpp" />
     <ClCompile Include="..\reaper_drivenbymoss\Marker.cpp" />
     <ClCompile Include="..\reaper_drivenbymoss\MarkerProcessor.cpp" />
@@ -212,6 +214,11 @@
     <ClInclude Include="..\reaper_drivenbymoss\FunctionExecutor.h" />
     <ClInclude Include="..\reaper_drivenbymoss\GrooveProcessor.h" />
     <ClInclude Include="..\reaper_drivenbymoss\IniFileProcessor.h" />
+    <ClInclude Include="..\reaper_drivenbymoss\BackendFunctions.h" />
+    <ClInclude Include="..\reaper_drivenbymoss\ChildProcess.h" />
+    <ClInclude Include="..\reaper_drivenbymoss\JavaBackend.h" />
+    <ClInclude Include="..\reaper_drivenbymoss\JavaProcess.h" />
+    <ClInclude Include="..\reaper_drivenbymoss\Protocol.h" />
     <ClInclude Include="..\reaper_drivenbymoss\JvmManager.h" />
     <ClInclude Include="..\reaper_drivenbymoss\LocalMidiEventDispatcher.h" />
     <ClInclude Include="..\reaper_drivenbymoss\Marker.h" />

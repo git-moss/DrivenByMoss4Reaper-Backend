@@ -15,13 +15,14 @@
 #endif
 
 #include "CodeAnalysis.h"
+#include "JavaBackend.h"
 #include "WrapperJNI.h"
 
 
 /**
- * Manages the start and stop of a Java Virtual Machine.
+ * Manages the start and stop of a Java Virtual Machine which runs inside of the Reaper process.
  */
-class JvmManager
+class JvmManager : public JavaBackend
 {
 public:
 	JvmManager(bool enableDebug);
@@ -29,37 +30,37 @@ public:
 	JvmManager& operator=(const JvmManager&) = delete;
 	JvmManager(JvmManager&&) = delete;
 	JvmManager& operator=(JvmManager&&) = delete;
-	~JvmManager();
+	~JvmManager() override;
 
 	void Init(void* functions[]);
-	void ShutdownControllers();
+	void ShutdownControllers() override;
 
-	bool IsRunning() const noexcept
+	bool IsRunning() const noexcept override
 	{
 		return this->isInitialised && this->isJavaAvailable && this->jvm != nullptr;
 	}
 
-	const std::string& GetJavaHomePath() const noexcept
+	const std::string& GetJavaHomePath() const noexcept override
 	{
 		return this->javaHomePath;
 	}
 
-	void DisplayWindow();
-	void DisplayProjectWindow();
-	void DisplayParameterWindow();
-	void RestartControllers();
-	void UpdateModel(const std::string& data);
+	void DisplayWindow() override;
+	void DisplayProjectWindow() override;
+	void DisplayParameterWindow() override;
+	void RestartControllers() override;
+	void UpdateModel(const std::string& data) override;
 
-	void StartInfrastructure();
+	void StartInfrastructure() override;
 
-	void SetDefaultDocumentSettings();
-	std::string GetFormattedDocumentSettings();
-	void SetFormattedDocumentSettings(const std::string& data);
+	void SetDefaultDocumentSettings() override;
+	std::string GetFormattedDocumentSettings() override;
+	void SetFormattedDocumentSettings(const std::string& data) override;
 
 	jobject CreateTreeMap(JNIEnv& env);
 	void AddToTreeMap(JNIEnv& env, jobject treeMap, jint key, const std::string& value);
 
-	void OnMIDIEvent(int deviceID, const unsigned char* message, int size);
+	void OnMIDIEvent(int deviceID, const unsigned char* message, int size) override;
 
 private:
 	std::string javaHomePath;
