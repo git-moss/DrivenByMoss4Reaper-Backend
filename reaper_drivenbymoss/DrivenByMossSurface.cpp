@@ -107,7 +107,15 @@ void DrivenByMossSurface::Run()
 	if (!this->isInfrastructureUp)
 	{
 		if (Audio_IsRunning() == 0)
+		{
+			// Tell Java once why it cannot start yet, it shows a message in its window
+			if (!this->isAudioClosedReported)
+			{
+				this->jvmManager->UpdateModel("/project/engine 0\n");
+				this->isAudioClosedReported = true;
+			}
 			return;
+		}
 		const std::lock_guard<std::mutex> lock(this->startInfrastructureMutex);
 		if (!this->isInfrastructureUp)
 		{

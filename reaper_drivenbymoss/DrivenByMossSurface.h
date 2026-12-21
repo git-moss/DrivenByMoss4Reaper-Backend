@@ -23,6 +23,7 @@ class DrivenByMossSurface : public IReaperControlSurface
 {
 public:
 	bool isInfrastructureUp{ false };
+	bool isAudioClosedReported{ false };
 	bool isShutdown{ false };
 	std::unique_ptr<JvmManager>& jvmManager;
 
