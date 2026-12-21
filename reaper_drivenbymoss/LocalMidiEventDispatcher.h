@@ -9,7 +9,10 @@
 #include <mutex>
 
 #include "CodeAnalysis.h"
+
+DISABLE_WARNINGS_EXTERNAL_PUSH
 #include "reaper_plugin.h"
+DISABLE_WARNINGS_EXTERNAL_POP
 
 
 /**
@@ -46,7 +49,11 @@ public:
 		if (this->pendingCount >= MAX_EVENTS)
 			return false;
 		DISABLE_WARNING_USE_GSL_AT
+		DISABLE_WARNING_PUSH
+		// The index is checked above
+		DISABLE_WARNING_ACCESS_ARRAYS_WITH_CONST
 		PendingEvent& event = this->pendingEvents[this->pendingCount];
+		DISABLE_WARNING_POP
 		event.deviceID = deviceID;
 		event.message = { status, data1, data2 };
 		this->pendingCount++;
@@ -66,7 +73,11 @@ public:
 		// Never wait on the audio thread
 		if (!this->producerMutex.try_lock())
 			return;
+		DISABLE_WARNING_PUSH
+		// Copying trivial structs does not throw
+		DISABLE_WARNING_CAN_THROW
 		std::copy_n(this->pendingEvents.begin(), this->pendingCount, this->audioEvents.begin());
+		DISABLE_WARNING_POP
 		this->audioEventCount = this->pendingCount;
 		this->pendingCount = 0;
 		this->producerMutex.unlock();
@@ -100,7 +111,11 @@ public:
 			event.midi_message[0] = pendingEvent.message[0];
 			event.midi_message[1] = pendingEvent.message[1];
 			event.midi_message[2] = pendingEvent.message[2];
+			DISABLE_WARNING_PUSH
+			// Reaper SDK method, does not throw
+			DISABLE_WARNING_CAN_THROW
 			eventList->AddItem(&event);
+			DISABLE_WARNING_POP
 		}
 	}
 

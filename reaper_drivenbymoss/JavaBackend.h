@@ -6,6 +6,8 @@
 
 #include <string>
 
+#include "CodeAnalysis.h"
+
 
 /**
  * Interface to the Java side of the extension. All methods must only be called from the main thread.
@@ -28,10 +30,14 @@ public:
 	 *
 	 * @return True if the Java side was restarted, StartInfrastructure needs to be called again
 	 */
+	// Overrides can throw
+	DISABLE_WARNING_PUSH
+	DISABLE_WARNING_CAN_BE_NOEXCEPT
 	virtual bool CheckConnection()
 	{
 		return false;
 	}
+	DISABLE_WARNING_POP
 
 	/**
 	 * Check who forwards the received MIDI messages to the Java side.

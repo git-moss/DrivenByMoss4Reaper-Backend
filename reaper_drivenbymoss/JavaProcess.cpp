@@ -14,6 +14,7 @@
 #include "JavaProcess.h"
 #include "ReaDebug.h"
 #include "ReaperUtils.h"
+#include "WrapperGSL.h"
 
 using ProcessProtocol::MessageReader;
 using ProcessProtocol::MessageType;
@@ -40,19 +41,19 @@ namespace
 
 	PathString ToPath(const std::string& text)
 	{
-		const int size = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0);
+		const int size = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), gsl::narrow_cast<int>(text.size()), nullptr, 0);
 		PathString result(size, L'\0');
 		if (size > 0)
-			MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), &result[0], size);
+			MultiByteToWideChar(CP_UTF8, 0, text.c_str(), gsl::narrow_cast<int>(text.size()), &result.front(), size);
 		return result;
 	}
 
 	std::string ToUTF8(const PathString& text)
 	{
-		const int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+		const int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), gsl::narrow_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
 		std::string result(size, '\0');
 		if (size > 0)
-			WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), &result[0], size, nullptr, nullptr);
+			WideCharToMultiByte(CP_UTF8, 0, text.c_str(), gsl::narrow_cast<int>(text.size()), &result.front(), size, nullptr, nullptr);
 		return result;
 	}
 #else
@@ -83,7 +84,7 @@ namespace
 		if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&GetExtensionFolder), &module))
 			return PathString{};
 		PathString path(32768, L'\0');
-		path.resize(GetModuleFileNameW(module, &path[0], static_cast<DWORD>(path.size())));
+		path.resize(GetModuleFileNameW(module, &path.front(), gsl::narrow_cast<DWORD>(path.size())));
 		const size_t pos = path.find_last_of(L"\\/");
 #else
 		Dl_info info{};
@@ -114,7 +115,14 @@ JavaProcess::JavaProcess(bool enableDebug) : debug(enableDebug)
  */
 JavaProcess::~JavaProcess()
 {
-	this->Stop(TIMEOUT_EXIT);
+	try
+	{
+		this->Stop(TIMEOUT_EXIT);
+	}
+	catch (...)
+	{
+		// A destructor must not throw
+	}
 }
 
 
@@ -441,7 +449,7 @@ bool JavaProcess::Request(MessageType type, int timeout, Buffer& result)
 	this->Send(message);
 
 	std::unique_lock<std::mutex> lock(this->responseMutex);
-	this->responseCondition.wait_for(lock, std::chrono::milliseconds(timeout), [this]() { return this->hasResponse || this->isConnectionLost; });
+	this->responseCondition.wait_for(lock, std::chrono::milliseconds(timeout), [this]() noexcept { return this->hasResponse || this->isConnectionLost; });
 	this->openRequest = 0;
 	this->isResponding = this->hasResponse;
 	if (!this->hasResponse)
@@ -463,7 +471,7 @@ void JavaProcess::SendMessages()
 	std::unique_lock<std::mutex> lock(this->sendMutex);
 	while (true)
 	{
-		this->sendCondition.wait_for(lock, MIDI_INTERVAL, [this]() { return this->isStopping || !this->sendQueue.empty(); });
+		this->sendCondition.wait_for(lock, MIDI_INTERVAL, [this]() noexcept { return this->isStopping || !this->sendQueue.empty(); });
 		if (!this->isStopping)
 		{
 			lock.unlock();
@@ -506,7 +514,7 @@ void JavaProcess::ReceiveMessages()
 		std::array<std::uint8_t, ProcessProtocol::HEADER_SIZE> header{};
 		while (this->process.Read(header.data(), header.size()))
 		{
-			const std::uint32_t length = MessageReader::ToUInt32(&header[0]);
+			const std::uint32_t length = MessageReader::ToUInt32(header);
 			if (length < ProcessProtocol::HEADER_SIZE - 4 || length > ProcessProtocol::MAX_MESSAGE_LENGTH)
 			{
 				ReaDebug::Log("DrivenByMoss: Received broken data from the Java process.\n");
@@ -517,8 +525,8 @@ void JavaProcess::ReceiveMessages()
 			if (!data.empty() && !this->process.Read(data.data(), data.size()))
 				break;
 
-			const MessageType type = static_cast<MessageType>(header[4]);
-			const std::int32_t request = static_cast<std::int32_t>(MessageReader::ToUInt32(&header[5]));
+			const MessageType type = static_cast<MessageType>(std::get<4>(header));
+			const std::int32_t request = gsl::narrow_cast<std::int32_t>(MessageReader::ToUInt32(gsl::span<const std::uint8_t>(header).subspan(5, 4)));
 			try
 			{
 				this->HandleMessage(type, request, data);
@@ -703,7 +711,7 @@ void JavaProcess::HandleMessage(MessageType type, std::int32_t request, Buffer& 
 		const int deviceID = reader.ReadInt();
 		const int noteInputIndex = reader.ReadInt();
 		std::array<int, 128> table{};
-		if (reader.ReadInt() != static_cast<int>(table.size()))
+		if (reader.ReadInt() != gsl::narrow_cast<int>(table.size()))
 			return;
 		for (int& value : table)
 			value = reader.ReadInt();
@@ -730,7 +738,7 @@ void JavaProcess::HandleMessage(MessageType type, std::int32_t request, Buffer& 
 void JavaProcess::SendDevices(std::int32_t request, const std::map<int, std::string>& devices)
 {
 	MessageWriter message{ MessageType::Response, request };
-	message.WriteInt(static_cast<std::int32_t>(devices.size()));
+	message.WriteInt(gsl::narrow_cast<std::int32_t>(devices.size()));
 	for (const auto& device : devices)
 		message.WriteInt(device.first).WriteString(device.second);
 	this->Send(message);

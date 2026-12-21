@@ -117,7 +117,7 @@ struct DeviceNoteData
         {
             // Remove the matches of the previous filters
             for (auto& statusMatch : this->filterMatch[noteIdx])
-                statusMatch.fill(false);
+                statusMatch = {};
             this->exactFilterMatch[noteIdx].clear();
 
             const auto& noteData = noteInputs[noteIdx];
@@ -135,7 +135,16 @@ struct DeviceNoteData
                         this->filterMatch[noteIdx][filter[0]][filter[1]] = true;
                 }
                 else if (filter.size() == 3)
-                    this->exactFilterMatch[noteIdx].push_back({ filter[0], filter[1], filter[2] });
+                {
+                    try
+                    {
+                        this->exactFilterMatch[noteIdx].push_back({ filter[0], filter[1], filter[2] });
+                    }
+                    catch (...)
+                    {
+                        // Out of memory, the filter is ignored
+                    }
+                }
             }
         }
     }
@@ -204,7 +213,7 @@ public:
      */
     void SetFilters(int deviceID, size_t noteInputIndex, FilterSet filters)
     {
-        this->ChangeDevice(deviceID, [noteInputIndex, &filters](DeviceNoteData& deviceData)
+        this->ChangeDevice(deviceID, [noteInputIndex, &filters](DeviceNoteData& deviceData) noexcept
             {
                 DISABLE_WARNING_USE_GSL_AT
                 deviceData.noteInputs[noteInputIndex].filters = std::move(filters);
@@ -222,7 +231,7 @@ public:
      */
     void SetKeyTable(int deviceID, size_t noteInputIndex, const std::array<int, 128>& table)
     {
-        this->ChangeDevice(deviceID, [noteInputIndex, &table](DeviceNoteData& deviceData)
+        this->ChangeDevice(deviceID, [noteInputIndex, &table](DeviceNoteData& deviceData) noexcept
             {
                 DISABLE_WARNING_USE_GSL_AT
                 deviceData.noteInputs[noteInputIndex].keyTable = table;
@@ -240,7 +249,7 @@ public:
      */
     void SetVelocityTable(int deviceID, size_t noteInputIndex, const std::array<int, 128>& table)
     {
-        this->ChangeDevice(deviceID, [noteInputIndex, &table](DeviceNoteData& deviceData)
+        this->ChangeDevice(deviceID, [noteInputIndex, &table](DeviceNoteData& deviceData) noexcept
             {
                 DISABLE_WARNING_USE_GSL_AT
                 deviceData.noteInputs[noteInputIndex].velocityTable = table;

@@ -150,7 +150,6 @@ set(Header_Files
     "../reaper_drivenbymoss/IniFileProcessor.h"
     "../reaper_drivenbymoss/JavaBackend.h"
     "../reaper_drivenbymoss/JavaProcess.h"
-    "../reaper_drivenbymoss/jniwrapper.h"
     "../reaper_drivenbymoss/JvmManager.h"
     "../reaper_drivenbymoss/LocalMidiEventDispatcher.h"
     "../reaper_drivenbymoss/Marker.h"

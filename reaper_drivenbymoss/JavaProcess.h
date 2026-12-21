@@ -30,6 +30,10 @@ class JavaProcess : public JavaBackend
 {
 public:
 	explicit JavaProcess(bool enableDebug);
+	JavaProcess(const JavaProcess&) = delete;
+	JavaProcess& operator=(const JavaProcess&) = delete;
+	JavaProcess(JavaProcess&&) = delete;
+	JavaProcess& operator=(JavaProcess&&) = delete;
 	~JavaProcess() override;
 
 	void Init();

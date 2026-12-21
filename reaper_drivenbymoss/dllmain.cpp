@@ -11,6 +11,7 @@
 #include <iostream>
 #include <numeric>
 #include <set>
+#include <sstream>
 #include <thread>
 #include <unordered_map>
 #include <wdltypes.h>
@@ -175,7 +176,7 @@ bool BackendFunctions::OpenMidiInput(int deviceID)
 }
 
 
-bool BackendFunctions::OpenMidiOutput(int deviceID)
+bool BackendFunctions::OpenMidiOutput(int deviceID) noexcept
 {
 	// Reaper has already opened the output, only check if it exists
 	return deviceID >= 0 && deviceID < GetNumMIDIOutputs();
@@ -189,7 +190,7 @@ void BackendFunctions::CloseMidiInput(int deviceID)
 }
 
 
-void BackendFunctions::CloseMidiOutput(int deviceID)
+void BackendFunctions::CloseMidiOutput(int deviceID) noexcept
 {
 	// Not used, the output is managed by Reaper
 }
@@ -243,9 +244,9 @@ static std::vector<unsigned char> ParseHexFilter(const std::string& hexStr)
 }
 
 
-static bool IsValidNoteInput(int noteInputIndex) noexcept
+static constexpr bool IsValidNoteInput(int noteInputIndex) noexcept
 {
-	return noteInputIndex >= 0 && noteInputIndex < static_cast<int>(MAX_NOTE_INPUTS);
+	return noteInputIndex >= 0 && noteInputIndex < gsl::narrow_cast<int>(MAX_NOTE_INPUTS);
 }
 
 
@@ -310,6 +311,8 @@ static bool ToString(JNIEnv* env, jstring text, std::string& result)
 static std::vector<std::string> ToStrings(JNIEnv* env, jobjectArray values)
 {
 	std::vector<std::string> result;
+	if (env == nullptr)
+		return result;
 	const jsize count = env->GetArrayLength(values);
 	for (jsize i = 0; i < count; i++)
 	{
@@ -412,10 +415,10 @@ static jobject ToTreeMap(JNIEnv* env, const std::map<int, std::string>& devices)
 		return nullptr;
 	// The JNI callbacks are only used with this implementation
 	DISABLE_WARNING_NO_STATIC_DOWNCAST
-	JvmManager* manager = static_cast<JvmManager*>(surface->jvmManager.get());
-	jobject treeMap = manager->CreateTreeMap(*env);
+	JvmManager& manager = static_cast<JvmManager&>(*surface->jvmManager);
+	jobject treeMap = manager.CreateTreeMap(*env);
 	for (const auto& device : devices)
-		manager->AddToTreeMap(*env, treeMap, device.first, device.second);
+		manager.AddToTreeMap(*env, treeMap, device.first, device.second);
 	return treeMap;
 }
 
@@ -438,7 +441,7 @@ static jboolean OpenMidiInputCPP(JNIEnv* env, jobject object, jint deviceID)
 }
 
 
-static jboolean OpenMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID)
+static jboolean OpenMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID) noexcept
 {
 	return BackendFunctions::OpenMidiOutput(gsl::narrow_cast<int>(deviceID)) ? JNI_TRUE : JNI_FALSE;
 }
@@ -450,7 +453,7 @@ static void CloseMidiInputCPP(JNIEnv* env, jobject object, jint deviceID)
 }
 
 
-static void CloseMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID)
+static void CloseMidiOutputCPP(JNIEnv* env, jobject object, jint deviceID) noexcept
 {
 	BackendFunctions::CloseMidiOutput(gsl::narrow_cast<int>(deviceID));
 }
@@ -462,7 +465,7 @@ static void SendMidiDataCPP(JNIEnv* env, jobject object, jint deviceID, jbyteArr
 		return;
 	std::vector<std::uint8_t> bytes(env->GetArrayLength(data));
 	DISABLE_WARNING_REINTERPRET_CAST
-	env->GetByteArrayRegion(data, 0, static_cast<jsize>(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
+	env->GetByteArrayRegion(data, 0, gsl::narrow_cast<jsize>(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
 	BackendFunctions::SendMidiData(gsl::narrow_cast<int>(deviceID), std::move(bytes));
 }
 
@@ -649,9 +652,9 @@ static void StartJavaInReaperProcess()
 	};
 
 	// Must be available before Java is started since it is already accessed from there
-	JvmManager* jvm = manager.get();
+	JvmManager& jvm = *manager;
 	jvmManager = std::move(manager);
-	jvm->Init(functions);
+	jvm.Init(functions);
 }
 
 
@@ -692,7 +695,7 @@ static IReaperControlSurface* createFunc(const char* type_string, const char* co
 
 	// Note: delete is called from Reaper on shutdown, no need to do it ourselves
 	DISABLE_WARNING_DONT_USE_NEW
-	DrivenByMossSurface* surface = new DrivenByMossSurface(jvmManager, GetMidiOutput);
+	gsl::owner<DrivenByMossSurface*> surface = new DrivenByMossSurface(jvmManager, GetMidiOutput);
 	surfaceInstance = surface;
 
 	ReaDebug::Log("DrivenByMoss: Surface created.\n");
@@ -899,8 +902,16 @@ inline static bool ProcessMidiEvents(const DeviceNoteData& deviceData, MIDI_even
 static void OnExit() noexcept
 {
 	DrivenByMossSurface* surface = surfaceInstance;
-	if (surface != nullptr)
+	if (surface == nullptr)
+		return;
+	try
+	{
 		surface->Shutdown();
+	}
+	catch (...)
+	{
+		// Shutdown already catches all exceptions
+	}
 }
 
 
@@ -915,6 +926,8 @@ static void OnExit() noexcept
  */
 static void ProcessMidiInput(DrivenByMossSurface& surface, int deviceID, const DeviceNoteData& deviceData) noexcept
 {
+	// Reaper SDK methods, do not throw
+	DISABLE_WARNING_CAN_THROW
 	midi_Input* midiin = GetMidiInput(deviceID);
 	if (!midiin)
 		return;
@@ -981,7 +994,7 @@ static void ProcessMidiInput(DrivenByMossSurface& surface, int deviceID, const D
  * @param srate  The sample rate (not used)
  * @param reg    Pointer to the registered audio hook structure (not used)
  */
-static void OnAudioBuffer(bool isPost, int len, double srate, struct audio_hook_register_t* reg)
+static void OnAudioBuffer(bool isPost, int len, double srate, struct audio_hook_register_t* reg) noexcept
 {
 	if (isPost)
 		return;
@@ -1026,11 +1039,9 @@ static bool RegisterAccelerator(gaccel_register_t& accelerator, const reaper_plu
  * @param rec The plugin info provided by Reaper
  * @return True if all required functions are available
  */
-static bool LoadReaperFunctions(const reaper_plugin_info_t* rec)
+static bool LoadReaperFunctions(const reaper_plugin_info_t& rec)
 {
-	// False positive, null check is already done by the caller
-	DISABLE_WARNING_DANGLING_POINTER
-	const int numMissing = REAPERAPI_LoadAPI(rec->GetFunc);
+	const int numMissing = REAPERAPI_LoadAPI(rec.GetFunc);
 
 	if (numMissing > 0)
 	{
@@ -1038,7 +1049,12 @@ static bool LoadReaperFunctions(const reaper_plugin_info_t* rec)
 		int minorVersion{ 0 };
 		const char* version = GetAppVersion == nullptr ? nullptr : GetAppVersion();
 		if (version != nullptr)
-			std::sscanf(version, "%d.%d", &majorVersion, &minorVersion);
+		{
+			// Version is e.g. "7.55/x64", parse major and minor number
+			std::istringstream versionStream(version);
+			char separator{ 0 };
+			versionStream >> majorVersion >> separator >> minorVersion;
+		}
 
 		if (majorVersion < REQUIRED_MAJOR_VERSION || (majorVersion == REQUIRED_MAJOR_VERSION && minorVersion < REQUIRED_MINOR_VERSION))
 		{
@@ -1051,13 +1067,13 @@ static bool LoadReaperFunctions(const reaper_plugin_info_t* rec)
 	}
 
 	// Make undocumented GetMidiInput and GetMidiOutput functions available
-	GetMidiInput = (midi_Input * (*)(int))rec->GetFunc("GetMidiInput");
+	GetMidiInput = (midi_Input * (*)(int))rec.GetFunc("GetMidiInput");
 	if (!GetMidiInput)
 	{
 		ReaDebug() << "GetMidiInput is not available.";
 		return false;
 	}
-	GetMidiOutput = (midi_Output * (*)(int))rec->GetFunc("GetMidiOutput");
+	GetMidiOutput = (midi_Output * (*)(int))rec.GetFunc("GetMidiOutput");
 	if (!GetMidiOutput)
 	{
 		ReaDebug() << "GetMidiOutput is not available.";
@@ -1089,7 +1105,7 @@ extern "C"
 		if (rec->caller_version != REAPER_PLUGIN_VERSION || rec->GetFunc == nullptr)
 			return 0;
 
-		if (!LoadReaperFunctions(rec))
+		if (!LoadReaperFunctions(*rec))
 			return 0;
 
 		// Register extension

@@ -19,7 +19,7 @@
 /**
  * Collects all data from the Reaper model.
  */
-class DataCollector
+class DataCollector // NOLINT(clang-analyzer-optin.performance.Padding): Fields are grouped by topic
 {
 public:
 	static const int TIME_LENGTH{ 20 };

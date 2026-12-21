@@ -284,9 +284,9 @@ void DrivenByMossSurface::FetchIncomingMidi(const std::function<void(int, const 
 			handler(gsl::narrow_cast<int>(deviceID), data, gsl::narrow_cast<int>(size));
 		});
 
-	const uint32_t dropped = this->incomingMidi.TakeDroppedCount();
+	const size_t dropped = this->incomingMidi.TakeDroppedCount();
 	if (dropped > 0)
-		ReaDebug() << "Dropped " << static_cast<int>(dropped) << " incoming MIDI message(s) since they could not be processed fast enough.";
+		ReaDebug() << "Dropped " << dropped << " incoming MIDI message(s) since they could not be processed fast enough.";
 }
 
 

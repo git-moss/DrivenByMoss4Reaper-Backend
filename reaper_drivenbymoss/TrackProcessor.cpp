@@ -241,7 +241,13 @@ void TrackProcessor::Process(std::deque<std::string>& path, int value)
 
 	if (std::strcmp(cmd, "createClip") == 0)
 	{
-		CreateMidiClip(project, track, value);
+		CreateMidiClip(project, track, value, false);
+		return;
+	}
+
+	if (std::strcmp(cmd, "createClipAndRecord") == 0)
+	{
+		CreateMidiClip(project, track, value, true);
 		return;
 	}
 
@@ -505,7 +511,7 @@ void TrackProcessor::Process(std::deque<std::string>& path, const std::vector<st
 			}
 
 			// Give it a name
-			GetSetMediaTrackInfo_String(track, "P_NAME", const_cast<char*>(name.c_str()), true);
+			GetSetMediaTrackInfo_String(track, "P_NAME", &name.front(), true);
 
 			if (isInstrument)
 			{
@@ -554,7 +560,7 @@ void TrackProcessor::Process(std::deque<std::string>& path, const std::vector<st
 }
 
 
-void TrackProcessor::CreateMidiClip(ReaProject* project, MediaTrack* track, int beats) noexcept
+void TrackProcessor::CreateMidiClip(ReaProject* project, MediaTrack* track, int beats, bool record) noexcept
 {
 	Undo_BeginBlock2(project);
 
@@ -592,10 +598,11 @@ void TrackProcessor::CreateMidiClip(ReaProject* project, MediaTrack* track, int 
 		GetSet_LoopTimeRange(true, true, &cursorPos, &end, false);
 		SetMediaItemSelected(item, true);
 
-		Main_OnCommandEx(TRANSPORT_PLAY, 0, project);
+		// Start recording directly instead of switching from playback to recording
+		Main_OnCommandEx(record ? TRANSPORT_RECORD : TRANSPORT_PLAY, 0, project);
 	}
 
-	Undo_EndBlock2(project, "Create Midi Clip and Record", UNDO_STATE_ALL);
+	Undo_EndBlock2(project, record ? "Create Midi Clip and Record" : "Create Midi Clip", UNDO_STATE_ALL);
 }
 
 
@@ -706,7 +713,7 @@ void TrackProcessor::MovePinnedTrack(ReaProject* project, bool moveNext) noexcep
 		return;
 
 	Undo_BeginBlock2(project);
-	ExecuteOnTrack(project, track, [trackIndex, moveNext]()
+	ExecuteOnTrack(project, track, [trackIndex, moveNext]() noexcept
 		{
 			ReorderSelectedTracks(moveNext ? trackIndex + 2 : trackIndex - 1, 0);
 		});
@@ -724,9 +731,9 @@ void TrackProcessor::MovePinnedTrack(ReaProject* project, bool moveNext) noexcep
  * @param track The track
  * @param actions The IDs of the actions to execute
  */
-void TrackProcessor::ExecuteActionsOnTrack(ReaProject* project, MediaTrack* track, const std::vector<int>& actions) noexcept
+void TrackProcessor::ExecuteActionsOnTrack(ReaProject* project, MediaTrack* track, std::initializer_list<int> actions) noexcept
 {
-	ExecuteOnTrack(project, track, [project, &actions]()
+	ExecuteOnTrack(project, track, [project, actions]() noexcept
 		{
 			for (const int action : actions)
 				Main_OnCommandEx(action, 0, project);
@@ -740,16 +747,25 @@ void TrackProcessor::ExecuteActionsOnTrack(ReaProject* project, MediaTrack* trac
  *
  * @param project The Reaper project
  * @param track The track
- * @param f The function to execute
+ * @param f The function (noexcept) to execute
  */
-void TrackProcessor::ExecuteOnTrack(ReaProject* project, MediaTrack* track, const std::function<void(void)>& f) noexcept
+template<typename F>
+void TrackProcessor::ExecuteOnTrack(ReaProject* project, MediaTrack* track, F&& f) noexcept
 {
-	PreventUIRefresh(1);
-
 	std::vector<MediaTrack*> selectedTracks;
-	const int count = CountSelectedTracks2(project, true);
-	for (int i = 0; i < count; i++)
-		selectedTracks.push_back(GetSelectedTrack2(project, i, true));
+	try
+	{
+		const int count = CountSelectedTracks2(project, true);
+		selectedTracks.reserve(count);
+		for (int i = 0; i < count; i++)
+			selectedTracks.push_back(GetSelectedTrack2(project, i, true));
+	}
+	catch (...)
+	{
+		return;
+	}
+
+	PreventUIRefresh(1);
 
 	SetOnlyTrackSelected(track);
 	f();

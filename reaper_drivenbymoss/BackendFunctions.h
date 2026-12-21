@@ -30,9 +30,9 @@ namespace BackendFunctions
 	std::map<int, std::string> GetMidiInputs();
 	std::map<int, std::string> GetMidiOutputs();
 	bool OpenMidiInput(int deviceID);
-	bool OpenMidiOutput(int deviceID);
+	bool OpenMidiOutput(int deviceID) noexcept;
 	void CloseMidiInput(int deviceID);
-	void CloseMidiOutput(int deviceID);
+	void CloseMidiOutput(int deviceID) noexcept;
 	void SendMidiData(int deviceID, std::vector<std::uint8_t> data);
 	// Must always be called from the same thread
 	void FetchIncomingMidi(const std::function<void(int, const unsigned char*, int)>& handler);

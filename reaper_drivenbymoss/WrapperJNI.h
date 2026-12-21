@@ -4,16 +4,10 @@
 #ifndef _DBM_WRAPPER_JNI_H_
 #define _DBM_WRAPPER_JNI_H_
 
-#ifdef _WIN32
-#include <codeanalysis\warnings.h>
-#pragma warning( push )
-#pragma warning ( disable : ALL_CODE_ANALYSIS_WARNINGS )
-#endif
+#include "CodeAnalysis.h"
 
+DISABLE_WARNINGS_EXTERNAL_PUSH
 #include "jni.h"
-
-#ifdef _WIN32
-#pragma warning( pop )
-#endif
+DISABLE_WARNINGS_EXTERNAL_POP
 
 #endif /* _DBM_WRAPPER_JNI_H_ */

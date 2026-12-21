@@ -35,10 +35,14 @@ public:
 	static_assert(Capacity >= 4 * (MAX_MESSAGE_SIZE + 8), "Capacity must hold several of the largest messages");
 
 
+	// All memory is allocated in advance, only throws if there is not enough memory
+	DISABLE_WARNING_PUSH
+	DISABLE_WARNING_DEFAULT_CTOR_CAN_THROW
 	MidiRingBuffer() : buffer(std::make_unique<uint8_t[]>(Capacity))
 	{
 		// Intentionally empty
 	}
+	DISABLE_WARNING_POP
 
 	MidiRingBuffer(const MidiRingBuffer&) = delete;
 	MidiRingBuffer& operator=(const MidiRingBuffer&) = delete;
@@ -83,7 +87,11 @@ public:
 			writeOffset = 0;
 		}
 		this->WriteHeader(writeOffset, deviceID, size);
+		DISABLE_WARNING_PUSH
+		// Raw ring buffer, offsets are checked by the queue logic
+		DISABLE_WARNING_NO_POINTER_ARITHMETIC
 		std::memcpy(this->buffer.get() + writeOffset + HEADER_SIZE, data, size);
+		DISABLE_WARNING_POP
 
 		// Make the message visible to the consumer
 		this->tail.store(tailPosition + requiredSpace, std::memory_order_release);
@@ -115,7 +123,11 @@ public:
 				const size_t nextPosition = headPosition + GetRecordSize(size);
 				try
 				{
+					DISABLE_WARNING_PUSH
+					// Raw ring buffer, offsets are checked by the queue logic
+					DISABLE_WARNING_NO_POINTER_ARITHMETIC
 					handler(deviceID, this->buffer.get() + offset + HEADER_SIZE, size);
+					DISABLE_WARNING_POP
 				}
 				catch (...)
 				{
@@ -165,7 +177,11 @@ private:
 	{
 		const uint32_t header[2] = { deviceID, size };
 		DISABLE_WARNING_ARRAY_POINTER_DECAY
+		DISABLE_WARNING_PUSH
+		// Raw ring buffer, offsets are checked by the queue logic
+		DISABLE_WARNING_NO_POINTER_ARITHMETIC
 		std::memcpy(this->buffer.get() + offset, header, HEADER_SIZE);
+		DISABLE_WARNING_POP
 	}
 
 
@@ -173,7 +189,11 @@ private:
 	{
 		uint32_t header[2] = {};
 		DISABLE_WARNING_ARRAY_POINTER_DECAY
+		DISABLE_WARNING_PUSH
+		// Raw ring buffer, offsets are checked by the queue logic
+		DISABLE_WARNING_NO_POINTER_ARITHMETIC
 		std::memcpy(header, this->buffer.get() + offset, HEADER_SIZE);
+		DISABLE_WARNING_POP
 		deviceID = header[0];
 		size = header[1];
 	}

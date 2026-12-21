@@ -4,7 +4,11 @@
 #include "ChildProcess.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+
+#include "CodeAnalysis.h"
+#include "WrapperGSL.h"
 
 #ifndef _WIN32
 #include <cerrno>
@@ -94,6 +98,17 @@ namespace
 	{
 		return std::string(text) + " Error code: " + std::to_string(GetLastError());
 	}
+
+
+	/**
+	 * Closes the handle if it is set and resets it.
+	 */
+	void CloseAndReset(HANDLE& handle) noexcept
+	{
+		if (handle != nullptr)
+			CloseHandle(handle);
+		handle = nullptr;
+	}
 }
 
 
@@ -123,15 +138,17 @@ std::string ChildProcess::Start(const PathString& executable, const std::vector<
 		childError.handle = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inheritable, OPEN_EXISTING, 0, nullptr);
 
 	// Only the handles for the standard streams are inherited and not other ones which are used by Reaper or plugins
-	HANDLE inherited[2]{ childIn.handle, childError.handle };
+	std::array<HANDLE, 2> inherited{ childIn.handle, childError.handle };
 	for (HANDLE handle : inherited)
 		SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
 
 	SIZE_T attributeSize = 0;
 	InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeSize);
 	std::vector<unsigned char> attributeBuffer(attributeSize);
+	// The Windows API requires the buffer as an attribute list
+	DISABLE_WARNING_REINTERPRET_CAST
 	LPPROC_THREAD_ATTRIBUTE_LIST attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeBuffer.data());
-	if (!InitializeProcThreadAttributeList(attributes, 1, 0, &attributeSize))
+	if (attributes == nullptr || !InitializeProcThreadAttributeList(attributes, 1, 0, &attributeSize))
 		return FormatError("Could not create process attributes.");
 
 	STARTUPINFOEXW startupInfo{};
@@ -150,9 +167,9 @@ std::string ChildProcess::Start(const PathString& executable, const std::vector<
 
 	PROCESS_INFORMATION info{};
 	std::string error;
-	if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof(inherited), nullptr, nullptr))
+	if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited.data(), sizeof(inherited), nullptr, nullptr))
 		error = FormatError("Could not set process attributes.");
-	else if (!CreateProcessW(executable.c_str(), &commandLine[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT, nullptr, workingDirectory.c_str(), &startupInfo.StartupInfo, &info))
+	else if (!CreateProcessW(executable.c_str(), &commandLine.front(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT, nullptr, workingDirectory.c_str(), &startupInfo.StartupInfo, &info))
 		error = FormatError("Could not create process.");
 	DeleteProcThreadAttributeList(attributes);
 	if (!error.empty())
@@ -161,7 +178,7 @@ std::string ChildProcess::Start(const PathString& executable, const std::vector<
 	// Windows ends all processes of the job if its last handle gets closed. This happens as well if Reaper crashes.
 	// It is only an additional safety, the process already ends itself if the pipes are closed
 	this->job = CreateJobObjectW(nullptr, nullptr);
-	if (this->job != nullptr)
+	if (this->job != nullptr && info.hProcess != nullptr)
 	{
 		JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
 		// Programs which are started from Java (e.g. to display the manual) are not affected
@@ -169,8 +186,11 @@ std::string ChildProcess::Start(const PathString& executable, const std::vector<
 		SetInformationJobObject(this->job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
 		AssignProcessToJobObject(this->job, info.hProcess);
 	}
-	ResumeThread(info.hThread);
-	CloseHandle(info.hThread);
+	if (info.hThread != nullptr)
+	{
+		ResumeThread(info.hThread);
+		CloseHandle(info.hThread);
+	}
 
 	this->process = info.hProcess;
 	this->processID = info.dwProcessId;
@@ -195,9 +215,9 @@ bool ChildProcess::WaitForConnection() noexcept
 		return false;
 
 	// The process might end before it connects, e.g. if files are missing
-	HANDLE handles[2]{ this->readEvent, this->process };
+	const std::array<HANDLE, 2> handles{ this->readEvent, this->process };
 	DWORD count = 0;
-	if (WaitForMultipleObjects(2, handles, FALSE, INFINITE) == WAIT_OBJECT_0)
+	if (WaitForMultipleObjects(2, handles.data(), FALSE, INFINITE) == WAIT_OBJECT_0)
 		return GetOverlappedResult(this->readHandle, &overlapped, &count, FALSE) != 0;
 	CancelIo(this->readHandle);
 	GetOverlappedResult(this->readHandle, &overlapped, &count, TRUE);
@@ -225,6 +245,8 @@ bool ChildProcess::Read(void* data, size_t size) noexcept
 		// Fails if the process has ended
 		if (!GetOverlappedResult(this->readHandle, &overlapped, &count, TRUE))
 			return false;
+		// Raw buffer of the Windows API
+		DISABLE_WARNING_NO_POINTER_ARITHMETIC
 		position += count;
 		size -= count;
 	}
@@ -240,6 +262,8 @@ bool ChildProcess::Write(const void* data, size_t size) noexcept
 		DWORD count = 0;
 		if (!WriteFile(this->writeHandle, position, static_cast<DWORD>(std::min<size_t>(size, 1 << 20)), &count, nullptr))
 			return false;
+		// Raw buffer of the Windows API
+		DISABLE_WARNING_NO_POINTER_ARITHMETIC
 		position += count;
 		size -= count;
 	}
@@ -264,7 +288,7 @@ bool ChildProcess::WaitForExit(int milliseconds) noexcept
 		return false;
 	DWORD code = 0;
 	if (GetExitCodeProcess(this->process, &code))
-		this->exitCode = static_cast<int>(code);
+		this->exitCode = gsl::narrow_cast<int>(code);
 	return true;
 }
 
@@ -280,12 +304,10 @@ void ChildProcess::Release() noexcept
 {
 	this->CloseWrite();
 	// Ends the process if it is still running
-	for (HANDLE* handle : { &this->job, &this->process, &this->readHandle, &this->readEvent })
-	{
-		if (*handle != nullptr)
-			CloseHandle(*handle);
-		*handle = nullptr;
-	}
+	CloseAndReset(this->job);
+	CloseAndReset(this->process);
+	CloseAndReset(this->readHandle);
+	CloseAndReset(this->readEvent);
 }
 
 

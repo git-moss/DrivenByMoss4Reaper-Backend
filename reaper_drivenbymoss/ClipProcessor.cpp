@@ -201,7 +201,7 @@ void ClipProcessor::Process(std::deque<std::string>& path, const std::string& va
 	{
 		const std::vector<std::string> parts = this->SplitString(value, ' ');
 		if (parts.size() == 2)
-			SetRangeOfClip(project, item, std::atof(parts.at(0).c_str()), std::atof(parts.at(1).c_str()));
+			SetRangeOfClip(project, item, std::atof(SafeGet(parts, 0)), std::atof(SafeGet(parts, 1)));
 		return;
 	}
 
@@ -395,7 +395,7 @@ void ClipProcessor::TransposeClip(ReaProject* project, MediaItem* item, int tran
 	PreventUIRefresh(1);
 
 	// Do not sort after each change, otherwise the indices of the notes might change while iterating
-	const bool noSort{ true };
+	constexpr bool noSort{ true };
 	int noteCount{ 0 };
 	for (int i = 0; i < takes; i++)
 	{

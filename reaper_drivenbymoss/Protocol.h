@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "WrapperGSL.h"
+
 
 /**
  * The messages which are exchanged with the Java process. Must be identical to the constants in MessageType.java!
@@ -89,17 +91,17 @@ namespace ProcessProtocol
 
 		MessageWriter& WriteInt(std::int32_t value)
 		{
-			const std::uint32_t v = static_cast<std::uint32_t>(value);
+			const std::uint32_t v = gsl::narrow_cast<std::uint32_t>(value);
 			for (int shift = 24; shift >= 0; shift -= 8)
-				this->buffer.push_back(static_cast<std::uint8_t>(v >> shift));
+				this->buffer.push_back(gsl::narrow_cast<std::uint8_t>(v >> shift));
 			return *this;
 		}
 
 		MessageWriter& WriteBytes(const void* data, std::size_t size)
 		{
-			this->WriteInt(static_cast<std::int32_t>(size));
-			const std::uint8_t* bytes = static_cast<const std::uint8_t*>(data);
-			this->buffer.insert(this->buffer.end(), bytes, bytes + size);
+			this->WriteInt(gsl::narrow_cast<std::int32_t>(size));
+			const gsl::span<const std::uint8_t> bytes{ static_cast<const std::uint8_t*>(data), size };
+			this->buffer.insert(this->buffer.end(), bytes.begin(), bytes.end());
 			return *this;
 		}
 
@@ -115,9 +117,9 @@ namespace ProcessProtocol
 		 */
 		std::vector<std::uint8_t> Finish()
 		{
-			const std::uint32_t length = static_cast<std::uint32_t>(this->buffer.size() - 4);
+			const std::uint32_t length = gsl::narrow_cast<std::uint32_t>(this->buffer.size() - 4);
 			for (std::size_t i = 0; i < 4; i++)
-				this->buffer.at(i) = static_cast<std::uint8_t>(length >> (24 - 8 * i));
+				this->buffer.at(i) = gsl::narrow_cast<std::uint8_t>(length >> (24 - 8 * i));
 			return std::move(this->buffer);
 		}
 
@@ -139,18 +141,18 @@ namespace ProcessProtocol
 
 		std::uint8_t ReadByte()
 		{
-			return *this->Next(1);
+			return this->Next(1).front();
 		}
 
 		std::int32_t ReadInt()
 		{
-			return static_cast<std::int32_t>(ToUInt32(this->Next(4)));
+			return gsl::narrow_cast<std::int32_t>(ToUInt32(this->Next(4)));
 		}
 
 		double ReadDouble()
 		{
-			const std::uint8_t* bytes = this->Next(8);
-			const std::uint64_t bits = (static_cast<std::uint64_t>(ToUInt32(bytes)) << 32) | ToUInt32(bytes + 4);
+			const gsl::span<const std::uint8_t> bytes = this->Next(8);
+			const std::uint64_t bits = (static_cast<std::uint64_t>(ToUInt32(bytes.first(4))) << 32) | ToUInt32(bytes.subspan(4));
 			double value;
 			std::memcpy(&value, &bits, sizeof(value));
 			return value;
@@ -159,18 +161,18 @@ namespace ProcessProtocol
 		std::vector<std::uint8_t> ReadBytes()
 		{
 			const std::size_t size = this->ReadSize();
-			const std::uint8_t* bytes = this->Next(size);
-			return std::vector<std::uint8_t>(bytes, bytes + size);
+			const gsl::span<const std::uint8_t> bytes = this->Next(size);
+			return std::vector<std::uint8_t>(bytes.begin(), bytes.end());
 		}
 
 		std::string ReadString()
 		{
 			const std::size_t size = this->ReadSize();
-			const std::uint8_t* bytes = this->Next(size);
-			return std::string(bytes, bytes + size);
+			const gsl::span<const std::uint8_t> bytes = this->Next(size);
+			return std::string(bytes.begin(), bytes.end());
 		}
 
-		static std::uint32_t ToUInt32(const std::uint8_t* bytes) noexcept
+		static std::uint32_t ToUInt32(gsl::span<const std::uint8_t> bytes) noexcept
 		{
 			return (static_cast<std::uint32_t>(bytes[0]) << 24) | (static_cast<std::uint32_t>(bytes[1]) << 16) | (static_cast<std::uint32_t>(bytes[2]) << 8) | bytes[3];
 		}
@@ -187,11 +189,11 @@ namespace ProcessProtocol
 			return static_cast<std::size_t>(size);
 		}
 
-		const std::uint8_t* Next(std::size_t size)
+		gsl::span<const std::uint8_t> Next(std::size_t size)
 		{
 			if (size > this->data.size() - this->position)
 				throw std::runtime_error("Message is too short.");
-			const std::uint8_t* result = this->data.data() + this->position;
+			const gsl::span<const std::uint8_t> result = gsl::span<const std::uint8_t>(this->data).subspan(this->position, size);
 			this->position += size;
 			return result;
 		}

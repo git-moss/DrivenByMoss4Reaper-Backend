@@ -4,6 +4,8 @@
 #ifndef _DBM_TRACKPROCESSOR_H_
 #define _DBM_TRACKPROCESSOR_H_
 
+#include <initializer_list>
+
 #include "OscProcessor.h"
 
 
@@ -22,7 +24,7 @@ public:
 	void Process(std::deque<std::string>& path, const std::vector<std::string>& values) override;
 
 private:
-	void CreateMidiClip(ReaProject* project, MediaTrack* track, int beats) noexcept;
+	void CreateMidiClip(ReaProject* project, MediaTrack* track, int beats, bool record) noexcept;
 	void RecordMidiClip(ReaProject* project, MediaTrack* track) noexcept;
 
 	void ScrollTrackIntoView(MediaTrack* leftmosttrack) noexcept;
@@ -30,8 +32,9 @@ private:
 	void SetIsActivated(ReaProject* project, MediaTrack* track, bool enable) noexcept;
 	void SetInputQuantization(ReaProject* project, MediaTrack* track, double resolution) noexcept;
 	void MovePinnedTrack(ReaProject* project, bool moveNext) noexcept;
-	void ExecuteOnTrack(ReaProject* project, MediaTrack* track, const std::function<void(void)>& f) noexcept;
-	void ExecuteActionsOnTrack(ReaProject* project, MediaTrack* track, const std::vector<int>& actions) noexcept;
+	template<typename F>
+	void ExecuteOnTrack(ReaProject* project, MediaTrack* track, F&& f) noexcept;
+	void ExecuteActionsOnTrack(ReaProject* project, MediaTrack* track, std::initializer_list<int> actions) noexcept;
 	void DeleteAllAutomationEnvelopes(ReaProject* project, MediaTrack* track) noexcept;
 	int GetTrackIndex(ReaProject* project, int dawTrackIndex) const noexcept;
 	MediaItem* GetClip(MediaTrack* track, int clipIndex) const noexcept;

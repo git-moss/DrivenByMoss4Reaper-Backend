@@ -216,7 +216,7 @@ protected:
 	}
 
 
-	const char* SafeGet(std::vector<std::string>& path, const int index) noexcept
+	const char* SafeGet(const std::vector<std::string>& path, const int index) noexcept
 	{
 		try
 		{
