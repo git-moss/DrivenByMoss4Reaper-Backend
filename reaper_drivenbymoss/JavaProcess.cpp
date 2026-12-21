@@ -339,7 +339,13 @@ void JavaProcess::UpdateModel(const std::string& data)
 }
 
 
-/** {@inheritDoc} */
+/**
+ * Sends a MIDI message, which was received from a device, to the Java process.
+ *
+ * @param deviceID The ID of the MIDI input
+ * @param data     The MIDI message
+ * @param size     The number of bytes of the message
+ */
 void JavaProcess::OnMIDIEvent(int deviceID, const unsigned char* data, int size)
 {
 	MessageWriter message{ MessageType::MidiEvent };

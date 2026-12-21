@@ -50,11 +50,6 @@ public:
 
 	bool CheckConnection() override;
 
-	bool IsFetchingMIDI() const noexcept override
-	{
-		return true;
-	}
-
 	void StartInfrastructure() override;
 	void ShutdownControllers() override;
 	void RestartControllers() override;
@@ -64,7 +59,6 @@ public:
 	void DisplayParameterWindow() override;
 
 	void UpdateModel(const std::string& data) override;
-	void OnMIDIEvent(int deviceID, const unsigned char* message, int size) override;
 
 	void SetDefaultDocumentSettings() override;
 	std::string GetFormattedDocumentSettings() override;
@@ -115,6 +109,7 @@ private:
 	void Send(ProcessProtocol::MessageWriter& message);
 	void Send(ProcessProtocol::MessageType type);
 	bool Request(ProcessProtocol::MessageType type, int timeout, Buffer& result);
+	void OnMIDIEvent(int deviceID, const unsigned char* message, int size);
 
 	void SendMessages();
 	void ReceiveMessages();

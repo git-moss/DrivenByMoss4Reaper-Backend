@@ -6,8 +6,6 @@
 
 #include <string>
 
-#include "CodeAnalysis.h"
-
 
 /**
  * Interface to the Java side of the extension. All methods must only be called from the main thread.
@@ -30,24 +28,7 @@ public:
 	 *
 	 * @return True if the Java side was restarted, StartInfrastructure needs to be called again
 	 */
-	// Overrides can throw
-	DISABLE_WARNING_PUSH
-	DISABLE_WARNING_CAN_BE_NOEXCEPT
-	virtual bool CheckConnection()
-	{
-		return false;
-	}
-	DISABLE_WARNING_POP
-
-	/**
-	 * Check who forwards the received MIDI messages to the Java side.
-	 *
-	 * @return True if the backend fetches them itself otherwise OnMIDIEvent must be called
-	 */
-	virtual bool IsFetchingMIDI() const noexcept
-	{
-		return false;
-	}
+	virtual bool CheckConnection() = 0;
 
 	virtual void StartInfrastructure() = 0;
 	virtual void ShutdownControllers() = 0;
@@ -58,7 +39,6 @@ public:
 	virtual void DisplayParameterWindow() = 0;
 
 	virtual void UpdateModel(const std::string& data) = 0;
-	virtual void OnMIDIEvent(int deviceID, const unsigned char* message, int size) = 0;
 
 	virtual void SetDefaultDocumentSettings() = 0;
 	virtual std::string GetFormattedDocumentSettings() = 0;

@@ -5,13 +5,14 @@
 #define _DBM_MIDI_MESSAGES_H_
 
 #include <cstdint>
+#include <cstddef>
 #include <cstring>
 #include <vector>
 
 /* ──────────────────────────────────────────────────────────────── */
 /* Maximum length of a SysEx message                                */
 /* ──────────────────────────────────────────────────────────────── */
-constexpr jsize kSyx64k_Max = 65'536;
+constexpr std::size_t kSyx64k_Max = 65'536;
 
 /* ──────────────────────────────────────────────────────────────── */
 /* Outgoing MIDI message of any length                              */

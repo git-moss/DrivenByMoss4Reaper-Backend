@@ -78,7 +78,7 @@
     <LinkIncremental>true</LinkIncremental>
     <CodeAnalysisRuleSet>AllRules.ruleset</CodeAnalysisRuleSet>
     <EnableClangTidyCodeAnalysis>true</EnableClangTidyCodeAnalysis>
-    <ExternalIncludePath>..\libraries\WDL;..\libraries\GSL;$(JAVA_HOME)\include;$(JAVA_HOME)\include\win32;$(VC_IncludePath);$(WindowsSDK_IncludePath);</ExternalIncludePath>
+    <ExternalIncludePath>..\libraries\WDL;..\libraries\GSL;$(VC_IncludePath);$(WindowsSDK_IncludePath);</ExternalIncludePath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <LinkIncremental>false</LinkIncremental>
@@ -87,7 +87,7 @@
     <LinkIncremental>false</LinkIncremental>
     <EnableClangTidyCodeAnalysis>true</EnableClangTidyCodeAnalysis>
     <CodeAnalysisRuleSet>AllRules.ruleset</CodeAnalysisRuleSet>
-    <ExternalIncludePath>..\libraries\WDL;..\libraries\GSL;$(JAVA_HOME)\include;$(JAVA_HOME)\include\win32;$(VC_IncludePath);$(WindowsSDK_IncludePath);</ExternalIncludePath>
+    <ExternalIncludePath>..\libraries\WDL;..\libraries\GSL;$(VC_IncludePath);$(WindowsSDK_IncludePath);</ExternalIncludePath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
@@ -111,7 +111,7 @@
       <WarningLevel>Level3</WarningLevel>
       <Optimization>Disabled</Optimization>
       <PreprocessorDefinitions>_DEBUG;_WINDOWS;_USRDLL;reaper_drivenbymoss_EXPORTS;%(PreprocessorDefinitions);OSC_HOST_LITTLE_ENDIAN</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>C:\Privat\Programming\Reaper\DrivenByMoss4Reaper-Backend\libraries\GSL;C:\Privat\Programming\Reaper\DrivenByMoss4Reaper-Backend\libraries\WDL;C:\Privat\Programming\Reaper\DrivenByMoss4Reaper-Backend\reaper_drivenbymoss;%JAVA_HOME%\include;%JAVA_HOME%\include\win32;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\Privat\Programming\Reaper\DrivenByMoss4Reaper-Backend\libraries\GSL;C:\Privat\Programming\Reaper\DrivenByMoss4Reaper-Backend\libraries\WDL;C:\Privat\Programming\Reaper\DrivenByMoss4Reaper-Backend\reaper_drivenbymoss;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
       <LanguageStandard>stdcpp14</LanguageStandard>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
@@ -120,7 +120,7 @@
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies>kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;%JAVA_HOME%\lib\jvm.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <GenerateMapFile>true</GenerateMapFile>
       <RandomizedBaseAddress>false</RandomizedBaseAddress>
       <DataExecutionPrevention>false</DataExecutionPrevention>
@@ -153,7 +153,7 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <PreprocessorDefinitions>NDEBUG;_WINDOWS;_USRDLL;reaper_drivenbymoss_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>C:\Privat\Programming\Reaper\DrivenByMoss4Reaper-Backend\libraries\GSL;C:\Privat\Programming\Reaper\DrivenByMoss4Reaper-Backend\libraries\WDL;C:\Privat\Programming\Reaper\DrivenByMoss4Reaper-Backend\reaper_drivenbymoss;%JAVA_HOME%\include;%JAVA_HOME%\include\win32;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\Privat\Programming\Reaper\DrivenByMoss4Reaper-Backend\libraries\GSL;C:\Privat\Programming\Reaper\DrivenByMoss4Reaper-Backend\libraries\WDL;C:\Privat\Programming\Reaper\DrivenByMoss4Reaper-Backend\reaper_drivenbymoss;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <LanguageStandard>stdcpp14</LanguageStandard>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
@@ -164,7 +164,7 @@
       <SubSystem>Windows</SubSystem>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
-      <AdditionalDependencies>kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;%JAVA_HOME%\lib\jvm.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <GenerateMapFile>true</GenerateMapFile>
       <RandomizedBaseAddress>false</RandomizedBaseAddress>
       <DataExecutionPrevention>false</DataExecutionPrevention>
@@ -183,7 +183,6 @@
     <ClCompile Include="..\reaper_drivenbymoss\IniFileProcessor.cpp" />
     <ClCompile Include="..\reaper_drivenbymoss\ChildProcess.cpp" />
     <ClCompile Include="..\reaper_drivenbymoss\JavaProcess.cpp" />
-    <ClCompile Include="..\reaper_drivenbymoss\JvmManager.cpp" />
     <ClCompile Include="..\reaper_drivenbymoss\Marker.cpp" />
     <ClCompile Include="..\reaper_drivenbymoss\MarkerProcessor.cpp" />
     <ClCompile Include="..\reaper_drivenbymoss\MastertrackProcessor.cpp" />
@@ -210,7 +209,6 @@
     <ClInclude Include="..\reaper_drivenbymoss\Collectors.h" />
     <ClInclude Include="..\reaper_drivenbymoss\DataCollector.h" />
     <ClInclude Include="..\reaper_drivenbymoss\DeviceProcessor.h" />
-    <ClInclude Include="..\reaper_drivenbymoss\de_mossgrabers_reaper_MainApp.h" />
     <ClInclude Include="..\reaper_drivenbymoss\dllmain.h" />
     <ClInclude Include="..\reaper_drivenbymoss\DrivenByMossSurface.h" />
     <ClInclude Include="..\reaper_drivenbymoss\EqDeviceProcessor.h" />
@@ -222,7 +220,6 @@
     <ClInclude Include="..\reaper_drivenbymoss\JavaBackend.h" />
     <ClInclude Include="..\reaper_drivenbymoss\JavaProcess.h" />
     <ClInclude Include="..\reaper_drivenbymoss\Protocol.h" />
-    <ClInclude Include="..\reaper_drivenbymoss\JvmManager.h" />
     <ClInclude Include="..\reaper_drivenbymoss\LocalMidiEventDispatcher.h" />
     <ClInclude Include="..\reaper_drivenbymoss\Marker.h" />
     <ClInclude Include="..\reaper_drivenbymoss\MarkerProcessor.h" />
@@ -250,7 +247,6 @@
     <ClInclude Include="..\reaper_drivenbymoss\TrackProcessor.h" />
     <ClInclude Include="..\reaper_drivenbymoss\TransportProcessor.h" />
     <ClInclude Include="..\reaper_drivenbymoss\WrapperGSL.h" />
-    <ClInclude Include="..\reaper_drivenbymoss\WrapperJNI.h" />
     <ClInclude Include="..\reaper_drivenbymoss\WrapperReaperFunctions.h" />
   </ItemGroup>
   <ItemGroup>

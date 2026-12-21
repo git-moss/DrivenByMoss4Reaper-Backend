@@ -13,8 +13,8 @@
 
 
 /**
- * The functions which are called from the Java side, either via JNI or via messages from the Java process. Can be
- * called from any thread.
+ * The functions which are called from the Java side via messages from the Java process. Can be called from any
+ * thread.
  */
 namespace BackendFunctions
 {

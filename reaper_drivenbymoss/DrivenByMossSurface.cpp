@@ -136,8 +136,6 @@ void DrivenByMossSurface::Run()
 
 	try
 	{
-		if (!this->jvmManager->IsFetchingMIDI())
-			this->FetchIncomingMidi([this](int deviceID, const unsigned char* data, int size) { this->jvmManager->OnMIDIEvent(deviceID, data, size); });
 		this->SendMIDIEventsToOutputs();
 		this->functionExecutor.ExecuteFunctions();
 	}

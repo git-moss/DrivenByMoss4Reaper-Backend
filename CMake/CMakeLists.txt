@@ -35,11 +35,6 @@ set(CMAKE_CXX_FLAGS_RELEASE "-O3")
 set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_CXX_STANDARD_REQUIRED YES)
 
-# Must be after project definition otherwise CMAKE_FIND_LIBRARY_PREFIXES / CMAKE_FIND_LIBRARY_SUFFIXES are not set!
-find_package(Java REQUIRED)
-find_package(JNI REQUIRED)
-include(UseJava)
-
 if(APPLE)
     find_library(COCOA_LIBRARY Cocoa)
     message(STATUS "COCOA_LIBRARY is ${COCOA_LIBRARY}")
@@ -140,7 +135,6 @@ set(Header_Files
     "../reaper_drivenbymoss/CodeAnalysis.h"
     "../reaper_drivenbymoss/Collectors.h"
     "../reaper_drivenbymoss/DataCollector.h"
-    "../reaper_drivenbymoss/de_mossgrabers_reaper_MainApp.h"
     "../reaper_drivenbymoss/DeviceProcessor.h"
     "../reaper_drivenbymoss/dllmain.h"
     "../reaper_drivenbymoss/DrivenByMossSurface.h"
@@ -150,7 +144,6 @@ set(Header_Files
     "../reaper_drivenbymoss/IniFileProcessor.h"
     "../reaper_drivenbymoss/JavaBackend.h"
     "../reaper_drivenbymoss/JavaProcess.h"
-    "../reaper_drivenbymoss/JvmManager.h"
     "../reaper_drivenbymoss/LocalMidiEventDispatcher.h"
     "../reaper_drivenbymoss/Marker.h"
     "../reaper_drivenbymoss/MarkerProcessor.h"
@@ -179,7 +172,6 @@ set(Header_Files
     "../reaper_drivenbymoss/TrackProcessor.h"
     "../reaper_drivenbymoss/TransportProcessor.h"
     "../reaper_drivenbymoss/WrapperGSL.h"
-    "../reaper_drivenbymoss/WrapperJNI.h"
     "../reaper_drivenbymoss/WrapperReaperFunctions.h"
 )
 source_group("Header Files" FILES ${Header_Files})
@@ -197,7 +189,6 @@ set(Source_Files
     "../reaper_drivenbymoss/GrooveProcessor.cpp"
     "../reaper_drivenbymoss/IniFileProcessor.cpp"
     "../reaper_drivenbymoss/JavaProcess.cpp"
-    "../reaper_drivenbymoss/JvmManager.cpp"
     "../reaper_drivenbymoss/Marker.cpp"
     "../reaper_drivenbymoss/MarkerProcessor.cpp"
     "../reaper_drivenbymoss/MastertrackProcessor.cpp"
@@ -282,8 +273,6 @@ endif()
 ################################################################################
 # Include directories
 ################################################################################
-
-include_directories(${JNI_INCLUDE_DIRS} ${_classDir} ${_stubDir})
 
 target_include_directories(${PROJECT_NAME} PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/../libraries/GSL;"

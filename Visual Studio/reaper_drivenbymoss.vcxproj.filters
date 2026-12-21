@@ -39,9 +39,6 @@
     <ClCompile Include="..\reaper_drivenbymoss\JavaProcess.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="..\reaper_drivenbymoss\JvmManager.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="..\reaper_drivenbymoss\MastertrackProcessor.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -134,9 +131,6 @@
     <ClInclude Include="..\reaper_drivenbymoss\Protocol.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\reaper_drivenbymoss\JvmManager.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="..\reaper_drivenbymoss\MastertrackProcessor.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -203,9 +197,6 @@
     <ClInclude Include="..\reaper_drivenbymoss\Send.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\reaper_drivenbymoss\de_mossgrabers_reaper_MainApp.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="..\reaper_drivenbymoss\NoteRepeatProcessor.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -213,9 +204,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\reaper_drivenbymoss\dllmain.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="..\reaper_drivenbymoss\WrapperJNI.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\reaper_drivenbymoss\WrapperReaperFunctions.h">
