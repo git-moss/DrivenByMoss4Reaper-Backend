@@ -718,7 +718,7 @@ void TrackProcessor::SetInputQuantization(ReaProject* project, MediaTrack* track
 	try
 	{
 		// Stored in 1/1000 of a quarter note to be independent of the decimal separator of the system
-		Track::SetExtendedState(track, Track::EXT_INPUT_QUANTIZATION, std::to_string(static_cast<int>(std::lround(resolution * 1000.0))));
+		Track::SetExtendedState(track, Track::EXT_INPUT_QUANTIZATION, std::to_string(std::lround(resolution * 1000.0)).c_str());
 	}
 	catch (...)
 	{

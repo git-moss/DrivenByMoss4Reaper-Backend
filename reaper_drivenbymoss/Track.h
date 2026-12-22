@@ -66,7 +66,7 @@ public:
 	/** The name of the extended state which stores the MIDI input quantization in 1/1000 of a quarter note. */
 	static constexpr const char* EXT_INPUT_QUANTIZATION = "P_EXT:DrivenByMoss_InputQuantization";
 
-	static void SetExtendedState(MediaTrack* track, const char* name, const std::string& value) noexcept;
+	static void SetExtendedState(MediaTrack* track, const char* name, const char* value) noexcept;
 	static std::string GetExtendedState(MediaTrack* track, const char* name);
 
 	double GetVolume(MediaTrack* track, double position) const noexcept;

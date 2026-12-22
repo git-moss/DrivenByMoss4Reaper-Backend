@@ -638,7 +638,7 @@ std::vector<int> ClipProcessor::GetNotesInStep(ReaProject* project, MediaItem* i
 {
 	std::vector<int> ids;
 
-	int noteCount;
+	int noteCount{ 0 };
 	if (stepLength <= 0 || MIDI_CountEvts(take, &noteCount, nullptr, nullptr) == 0)
 		return ids;
 

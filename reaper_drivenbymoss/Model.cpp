@@ -20,7 +20,11 @@ int Model::pinnedTrackIndex{ -1 };
  */
 static std::string ToString(const GUID* guid)
 {
-	return guid == nullptr ? std::string() : std::string(reinterpret_cast<const char*>(guid), sizeof(GUID));
+	if (guid == nullptr)
+		return {};
+	std::string result(sizeof(GUID), '\0');
+	std::memcpy(&result.front(), guid, sizeof(GUID));
+	return result;
 }
 
 
@@ -456,7 +460,7 @@ void Model::FollowFocusedDevice(ReaProject* project, MediaTrack* track, int addr
 {
 	try
 	{
-		const std::string deviceID = address < 0 ? std::string() : ToString(TrackFX_GetFXGUID(track, address));
+		const std::string deviceID = ToString(address < 0 ? nullptr : TrackFX_GetFXGUID(track, address));
 		const bool hasChanged = deviceID != this->focusedDeviceID;
 		this->focusedDeviceID = deviceID;
 		if (deviceID.empty() || address == this->GetDeviceAddress(track, this->GetDeviceSelection()))

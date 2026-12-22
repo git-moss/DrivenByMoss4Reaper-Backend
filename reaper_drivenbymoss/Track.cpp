@@ -155,7 +155,7 @@ std::unique_ptr<Send>& Track::GetSend(const int index)
  * @param name The name of the state
  * @param value The value to store, if empty the state is removed
  */
-void Track::SetExtendedState(MediaTrack* track, const char* name, const std::string& value) noexcept
+void Track::SetExtendedState(MediaTrack* track, const char* name, const char* value) noexcept
 {
 	try
 	{

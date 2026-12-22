@@ -241,10 +241,7 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 		// Ensure that the device index is in the range of available devices, it is negative if the previous
 		// device chain was empty
 		if (deviceIndex < 0)
-		{
 			this->model.ResetDeviceSelection();
-			deviceIndex = 0;
-		}
 		else if (deviceIndex >= this->model.deviceCount)
 			this->model.SetDeviceSelection(0);
 

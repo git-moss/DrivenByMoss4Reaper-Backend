@@ -265,6 +265,27 @@ public:
 		try
 		{
 			notes.reserve(noteCount);
+
+			for (int id = 0; id < noteCount; id++)
+			{
+				double ppqStart{ 0 };
+				double ppqEnd{ 0 };
+				int channel{ 0 };
+				int pitch{ 0 };
+				if (!MIDI_GetNote(take, id, nullptr, nullptr, &ppqStart, &ppqEnd, &channel, &pitch, nullptr))
+					return;
+
+				const double start = MIDI_GetProjQNFromPPQPos(take, ppqStart);
+				const double end = MIDI_GetProjQNFromPPQPos(take, ppqEnd);
+
+				double measureStart{ 0 };
+				double measureEnd{ 0 };
+				TimeMap_QNToMeasures(project, start, &measureStart, &measureEnd);
+				const double noteGrid = isMeasureGrid ? measureEnd - measureStart : grid;
+				const double newStart = start + (GetClosestGridPosition(start, measureStart, measureEnd, noteGrid, swing) - start) * value;
+
+				notes.push_back({ MIDI_GetPPQPosFromProjQN(take, newStart), MIDI_GetPPQPosFromProjQN(take, newStart + end - start), channel, pitch });
+			}
 		}
 		catch (...)
 		{
@@ -272,33 +293,12 @@ public:
 			return;
 		}
 
-		for (int id = 0; id < noteCount; id++)
-		{
-			double ppqStart{ 0 };
-			double ppqEnd{ 0 };
-			int channel{ 0 };
-			int pitch{ 0 };
-			if (!MIDI_GetNote(take, id, nullptr, nullptr, &ppqStart, &ppqEnd, &channel, &pitch, nullptr))
-				return;
-
-			const double start = MIDI_GetProjQNFromPPQPos(take, ppqStart);
-			const double end = MIDI_GetProjQNFromPPQPos(take, ppqEnd);
-
-			double measureStart{ 0 };
-			double measureEnd{ 0 };
-			TimeMap_QNToMeasures(project, start, &measureStart, &measureEnd);
-			const double noteGrid = isMeasureGrid ? measureEnd - measureStart : grid;
-			const double newStart = start + (GetClosestGridPosition(start, measureStart, measureEnd, noteGrid, swing) - start) * value;
-
-			notes.push_back({ MIDI_GetPPQPosFromProjQN(take, newStart), MIDI_GetPPQPosFromProjQN(take, newStart + end - start), channel, pitch });
-		}
-
 		PreventUIRefresh(1);
 
 		// Several notes with the same pitch cannot start at the same position, only keep the longest one (like Reaper does)
 		for (int id = noteCount - 1; id >= 0; id--)
 		{
-			if (!IsCoveredByOtherNote(notes, id))
+			if (!IsCoveredByOtherNote(notes, gsl::at(notes, id)))
 				continue;
 			MIDI_DeleteNote(take, id);
 			notes.erase(notes.begin() + id);
@@ -306,8 +306,12 @@ public:
 
 		// Do not sort after each change, otherwise the indices of the notes might change while iterating
 		constexpr bool noSort{ true };
-		for (int id = 0; id < static_cast<int>(notes.size()); id++)
-			MIDI_SetNote(take, id, nullptr, nullptr, &notes[id].start, &notes[id].end, nullptr, nullptr, nullptr, &noSort);
+		int noteID{ 0 };
+		for (const QuantizedNote& note : notes)
+		{
+			MIDI_SetNote(take, noteID, nullptr, nullptr, &note.start, &note.end, nullptr, nullptr, nullptr, &noSort);
+			noteID++;
+		}
 		MIDI_Sort(take);
 
 		UpdateItemInProject(item);
@@ -375,16 +379,14 @@ private:
 	 * Test if there is another note with the same channel, pitch and start which is at least as long.
 	 *
 	 * @param notes All notes
-	 * @param index The index of the note to test
+	 * @param note The note to test, must be an element of the notes
 	 * @return True if there is such a note
 	 */
-	static bool IsCoveredByOtherNote(const std::vector<QuantizedNote>& notes, int index) noexcept
+	static bool IsCoveredByOtherNote(const std::vector<QuantizedNote>& notes, const QuantizedNote& note) noexcept
 	{
-		const QuantizedNote& note = notes[index];
-		for (int i = 0; i < static_cast<int>(notes.size()); i++)
+		for (const QuantizedNote& other : notes)
 		{
-			const QuantizedNote& other = notes[i];
-			if (i != index && other.channel == note.channel && other.pitch == note.pitch && std::fabs(other.start - note.start) < 0.5 && other.end >= note.end)
+			if (&other != &note && other.channel == note.channel && other.pitch == note.pitch && std::fabs(other.start - note.start) < 0.5 && other.end >= note.end)
 				return true;
 		}
 		return false;
