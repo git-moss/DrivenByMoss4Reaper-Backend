@@ -17,6 +17,7 @@ class Parameter
 public:
 	std::string name;
 	double value{ 0.0 };
+	double modulatedValue{ -1.0 };
 	std::string valueStr;
 	int numberOfSteps{ -1 };
 
@@ -27,8 +28,16 @@ public:
 	void CollectData(std::ostringstream& ss, MediaTrack* track, const int& deviceIndex, const int& paramIndex, const GUID* deviceID, const bool& slowUpdate, const bool& dump);
 	void ClearData(std::ostringstream& ss, const bool& dump);
 
+	static bool IsModulated(MediaTrack* track, int deviceIndex, int paramIndex) noexcept;
+	static void SetValue(MediaTrack* track, int deviceIndex, int paramIndex, double value) noexcept;
+
 private:
+	static double GetBaseValue(MediaTrack* track, int deviceIndex, int paramIndex) noexcept;
+	static double NormalizeValue(MediaTrack* track, int deviceIndex, int paramIndex, double value) noexcept;
+	static double DenormalizeValue(MediaTrack* track, int deviceIndex, int paramIndex, double value) noexcept;
+
 	const int parameterIndex;
+	bool isModulated{ false };
 
 	// The parameter which was read on the last call
 	MediaTrack* currentTrack{ nullptr };
@@ -39,6 +48,7 @@ private:
 	std::string addressName;
 	std::string addressValue;
 	std::string addressValueStr;
+	std::string addressModulated;
 	std::string addressNumberOfSteps;
 };
 

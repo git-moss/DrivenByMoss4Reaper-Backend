@@ -133,29 +133,25 @@ void ClipProcessor::Process(std::deque<std::string>& path, double value) noexcep
 		const int pitch = std::atoi(SafeGet(path, 1));
 		const char* noteCmd = SafeGet(path, 2);
 
-		MediaItem_Take* take = GetActiveTake(item);
-		if (take == nullptr)
-			return;
-		const double ppqPosStart = this->GetPPQPosition(project, item, take, value);
 		const int channel = atoi(SafeGet(path, 3));
 
 		if (std::strcmp(noteCmd, "clear") == 0)
 		{
-			this->ClearNote(project, item, channel, pitch, ppqPosStart);
+			this->ClearNote(project, item, channel, pitch, value, std::atof(SafeGet(path, 4)));
 			return;
 		}
 
 		// Clear all notes at a specific position
 		if (std::strcmp(noteCmd, "clearPosition") == 0)
 		{
-			this->ClearNotesAtPosition(project, item, channel, ppqPosStart);
+			this->ClearNotesAtPosition(project, item, channel, value, std::atof(SafeGet(path, 4)));
 			return;
 		}
 
 		if (std::strcmp(noteCmd, "moveY") == 0)
 		{
 			const int newPitch = atoi(SafeGet(path, 4));
-			this->MoveNoteY(project, item, channel, pitch, newPitch, ppqPosStart);
+			this->MoveNoteY(project, item, channel, pitch, newPitch, value, std::atof(SafeGet(path, 5)));
 			return;
 		}
 
@@ -224,7 +220,7 @@ void ClipProcessor::Process(std::deque<std::string>& path, const std::string& va
 		const char* noteCmd = SafeGet(path, 2);
 
 		std::vector<std::string> parts = this->SplitString(value, ' ');
-		if (parts.size() != 5)
+		if (parts.size() != 6)
 			return;
 
 		const double pos = std::atof(SafeGet(parts, 0));
@@ -232,6 +228,7 @@ void ClipProcessor::Process(std::deque<std::string>& path, const std::string& va
 		const int velocity = std::atoi(SafeGet(parts, 2));
 		const int channel = std::atoi(SafeGet(parts, 3));
 		const bool isMuted = std::atoi(SafeGet(parts, 4)) > 0;
+		const double stepLength = std::atof(SafeGet(parts, 5));
 
 		const double ppqPosStart = this->GetPPQPosition(project, item, take, pos);
 		const double ppqPosEnd = this->GetPPQPosition(project, item, take, pos + length);
@@ -239,7 +236,7 @@ void ClipProcessor::Process(std::deque<std::string>& path, const std::string& va
 		if (std::strcmp(noteCmd, "toggle") == 0)
 		{
 			PreventUIRefresh(1);
-			if (!ClearNote(project, item, channel, pitch, ppqPosStart))
+			if (!ClearNote(project, item, channel, pitch, pos, stepLength))
 			{
 				MIDI_InsertNote(take, false, isMuted, ppqPosStart, ppqPosEnd, channel, pitch, velocity, nullptr);
 				UpdateItemInProject(item);
@@ -261,14 +258,7 @@ void ClipProcessor::Process(std::deque<std::string>& path, const std::string& va
 
 		if (std::strcmp(noteCmd, "update") == 0)
 		{
-			const int id = GetNoteIndex(take, channel, pitch, ppqPosStart);
-			if (id < 0)
-				return;
-			PreventUIRefresh(1);
-			MIDI_SetNote(take, id, nullptr, &isMuted, &ppqPosStart, &ppqPosEnd, &channel, &pitch, &velocity, nullptr);
-			UpdateItemInProject(item);
-			Undo_OnStateChange_Item(project, "Change note", item);
-			PreventUIRefresh(-1);
+			this->UpdateNote(project, item, channel, pitch, pos, stepLength, length, velocity, isMuted);
 			return;
 		}
 
@@ -467,63 +457,67 @@ void ClipProcessor::ClearNotes(ReaProject* project, MediaItem* item, int channel
 
 
 /**
- * Delete a note of a certain pitch and position.
+ * Delete the notes of a certain pitch which start in a step.
  *
  * @param project The Reaper project
  * @param item The media item
  * @param channel The MIDI channel of the note to delete
  * @param pitch The pitch of the note to delete
- * @param position The position of the note to delete
- * @return True if note was found and deleted
+ * @param position The start of the step in quarter notes relative to the start of the item
+ * @param stepLength The length of the step in quarter notes
+ * @return True if at least one note was found and deleted
  */
-bool ClipProcessor::ClearNote(ReaProject* project, MediaItem* item, int channel, int pitch, double position) noexcept
+bool ClipProcessor::ClearNote(ReaProject* project, MediaItem* item, int channel, int pitch, double position, double stepLength) noexcept
 {
-	MediaItem_Take* take = GetActiveTake(item);
-	if (take == nullptr || !TakeIsMIDI(take))
-		return false;
-
-	const int id = GetNoteIndex(take, channel, pitch, position);
-	if (id < 0)
-		return false;
-
-	PreventUIRefresh(1);
-
-	MIDI_DeleteNote(take, id);
-	UpdateItemInProject(item);
-	Undo_OnStateChange_Item(project, "Delete note", item);
-	
-	PreventUIRefresh(-1);
-
-	return true;
+	return this->DeleteNotes(project, item, channel, pitch, position, stepLength, "Delete note");
 }
 
 
 /**
- * Delete all notes of a certain position.
+ * Delete all notes which start in a step.
  *
  * @param project The Reaper project
  * @param item The media item
  * @param channel The MIDI channel of the note to delete
- * @param position The position of the note to delete
- * @return True if note was found and deleted
+ * @param position The start of the step in quarter notes relative to the start of the item
+ * @param stepLength The length of the step in quarter notes
+ * @return True if at least one note was found and deleted
  */
-bool ClipProcessor::ClearNotesAtPosition(ReaProject* project, MediaItem* item, int channel, double position) noexcept
+bool ClipProcessor::ClearNotesAtPosition(ReaProject* project, MediaItem* item, int channel, double position, double stepLength) noexcept
+{
+	return this->DeleteNotes(project, item, channel, -1, position, stepLength, "Delete notes at position");
+}
+
+
+/**
+ * Delete all notes which start in a step.
+ *
+ * @param project The Reaper project
+ * @param item The media item
+ * @param channel The MIDI channel of the notes to delete
+ * @param pitch The pitch of the notes to delete, -1 for all pitches
+ * @param position The start of the step in quarter notes relative to the start of the item
+ * @param stepLength The length of the step in quarter notes
+ * @param undoText The text to use for the undo point
+ * @return True if at least one note was found and deleted
+ */
+bool ClipProcessor::DeleteNotes(ReaProject* project, MediaItem* item, int channel, int pitch, double position, double stepLength, const char* undoText) noexcept
 {
 	MediaItem_Take* take = GetActiveTake(item);
 	if (take == nullptr || !TakeIsMIDI(take))
 		return false;
 
+	const std::vector<int> ids = this->GetNotesInStep(project, item, take, channel, pitch, position, stepLength);
+	if (ids.empty())
+		return false;
+
 	PreventUIRefresh(1);
 
-	for (int note = 0; note < 128; note++)
-	{
-		const int id = GetNoteIndex(take, channel, note, position);
-		if (id >= 0)
-			MIDI_DeleteNote(take, id);
-	}
-
+	// Delete from the end to keep the indices of the remaining notes valid
+	for (auto it = ids.rbegin(); it != ids.rend(); ++it)
+		MIDI_DeleteNote(take, *it);
 	UpdateItemInProject(item);
-	Undo_OnStateChange_Item(project, "Delete notes at position", item);
+	Undo_OnStateChange_Item(project, undoText, item);
 
 	PreventUIRefresh(-1);
 
@@ -532,28 +526,34 @@ bool ClipProcessor::ClearNotesAtPosition(ReaProject* project, MediaItem* item, i
 
 
 /**
- * Change the pitch of a note of a certain pitch and position.
+ * Change the pitch of the notes of a certain pitch which start in a step.
  *
  * @param project The Reaper project
  * @param item The media item
  * @param channel The MIDI channel of the note
  * @param pitch The current pitch of the note
  * @param newPitch The new pitch of the note
- * @param position The position of the note
- * @return True if note was found and deleted
+ * @param position The start of the step in quarter notes relative to the start of the item
+ * @param stepLength The length of the step in quarter notes
+ * @return True if at least one note was found and changed
  */
-bool ClipProcessor::MoveNoteY(ReaProject* project, MediaItem* item, int channel, int pitch, int newPitch, double position) noexcept
+bool ClipProcessor::MoveNoteY(ReaProject* project, MediaItem* item, int channel, int pitch, int newPitch, double position, double stepLength) noexcept
 {
 	MediaItem_Take* take = GetActiveTake(item);
 	if (take == nullptr || !TakeIsMIDI(take))
 		return false;
 
-	const int id = GetNoteIndex(take, channel, pitch, position);
-	if (id < 0)
+	const std::vector<int> ids = this->GetNotesInStep(project, item, take, channel, pitch, position, stepLength);
+	if (ids.empty())
 		return false;
 
 	PreventUIRefresh(1);
-	MIDI_SetNote(take, id, nullptr, nullptr, nullptr, nullptr, nullptr, &newPitch, nullptr, nullptr);
+
+	// Do not sort after each change, otherwise the indices of the notes might change while iterating
+	constexpr bool noSort{ true };
+	for (const int id : ids)
+		MIDI_SetNote(take, id, nullptr, nullptr, nullptr, nullptr, nullptr, &newPitch, nullptr, &noSort);
+	MIDI_Sort(take);
 	UpdateItemInProject(item);
 	Undo_OnStateChange_Item(project, "Change note pitch", item);
 
@@ -563,6 +563,45 @@ bool ClipProcessor::MoveNoteY(ReaProject* project, MediaItem* item, int channel,
 }
 
 
+/**
+ * Change the length, velocity and mute state of a note which starts in a step. The start of the note is
+ * not changed. If there are several notes it is the last one since this is the one displayed on the
+ * controller.
+ *
+ * @param project The Reaper project
+ * @param item The media item
+ * @param channel The MIDI channel of the note
+ * @param pitch The pitch of the note
+ * @param position The start of the step in quarter notes relative to the start of the item
+ * @param stepLength The length of the step in quarter notes
+ * @param length The new length of the note in quarter notes
+ * @param velocity The new velocity of the note
+ * @param isMuted The new mute state of the note
+ * @return True if the note was found and changed
+ */
+bool ClipProcessor::UpdateNote(ReaProject* project, MediaItem* item, int channel, int pitch, double position, double stepLength, double length, int velocity, bool isMuted) noexcept
+{
+	MediaItem_Take* take = GetActiveTake(item);
+	if (take == nullptr || !TakeIsMIDI(take))
+		return false;
+
+	const std::vector<int> ids = this->GetNotesInStep(project, item, take, channel, pitch, position, stepLength);
+	if (ids.empty())
+		return false;
+
+	const int id = ids.back();
+	double ppqStart{ 0 };
+	MIDI_GetNote(take, id, nullptr, nullptr, &ppqStart, nullptr, nullptr, nullptr, nullptr);
+	const double ppqEnd = MIDI_GetPPQPosFromProjQN(take, MIDI_GetProjQNFromPPQPos(take, ppqStart) + length);
+
+	PreventUIRefresh(1);
+	MIDI_SetNote(take, id, nullptr, &isMuted, nullptr, &ppqEnd, nullptr, nullptr, &velocity, nullptr);
+	UpdateItemInProject(item);
+	Undo_OnStateChange_Item(project, "Change note", item);
+	PreventUIRefresh(-1);
+
+	return true;
+}
 
 
 /**
@@ -583,19 +622,29 @@ double ClipProcessor::GetPPQPosition(ReaProject* project, MediaItem* item, Media
 
 
 /**
- * Get the index of a note of a certain pitch and position.
+ * Get the indices of all notes which start in a step. This must find the same notes which are displayed in
+ * the step on the controller, see CursorClipImpl.updateNote in the Java code.
  *
+ * @param project The Reaper project
+ * @param item The media item
  * @param take The media item take
- * @param channel The MIDI channel of the note to delete
- * @param pitch The pitch of the note to delete
- * @param position The position of the note to delete
- * @return The index of the note or -1 if not found
+ * @param channel The MIDI channel of the notes
+ * @param pitch The pitch of the notes, -1 for all pitches
+ * @param position The start of the step in quarter notes relative to the start of the item
+ * @param stepLength The length of the step in quarter notes
+ * @return The indices of the notes in ascending order
  */
-int ClipProcessor::GetNoteIndex(MediaItem_Take* take, int channel, int pitch, double position) noexcept
+std::vector<int> ClipProcessor::GetNotesInStep(ReaProject* project, MediaItem* item, MediaItem_Take* take, int channel, int pitch, double position, double stepLength) noexcept
 {
+	std::vector<int> ids;
+
 	int noteCount;
-	if (MIDI_CountEvts(take, &noteCount, nullptr, nullptr) == 0)
-		return -1;
+	if (stepLength <= 0 || MIDI_CountEvts(take, &noteCount, nullptr, nullptr) == 0)
+		return ids;
+
+	const double stepStart = position - STEP_EPSILON * stepLength;
+	const double ppqStart = this->GetPPQPosition(project, item, take, stepStart);
+	const double ppqEnd = this->GetPPQPosition(project, item, take, stepStart + stepLength);
 
 	int midiChannel{ 0 };
 	int notePitch{ 0 };
@@ -603,8 +652,19 @@ int ClipProcessor::GetNoteIndex(MediaItem_Take* take, int channel, int pitch, do
 	for (int id = 0; id < noteCount; id++)
 	{
 		MIDI_GetNote(take, id, nullptr, nullptr, &startppqpos, nullptr, &midiChannel, &notePitch, nullptr);
-		if (channel == midiChannel && pitch == notePitch && std::abs(startppqpos - position) < 0.0001)
-			return id;
+		if (channel != midiChannel || (pitch != -1 && pitch != notePitch))
+			continue;
+		if (startppqpos < ppqStart || startppqpos >= ppqEnd)
+			continue;
+		try
+		{
+			ids.push_back(id);
+		}
+		catch (...)
+		{
+			// Out of memory
+			return ids;
+		}
 	}
-	return -1;
+	return ids;
 }

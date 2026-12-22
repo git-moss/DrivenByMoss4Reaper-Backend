@@ -18,7 +18,7 @@ public:
 	void Process(std::deque<std::string>& path, const std::string& value) noexcept override;
 
 protected:
-	int GetDeviceSelection() noexcept override;
+	int GetSelectedDeviceAddress(MediaTrack* track) noexcept override;
 };
 
 #endif /* _DBM_DEVICEPROCESSOR_H_ */

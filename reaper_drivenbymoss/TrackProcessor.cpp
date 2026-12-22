@@ -1,6 +1,7 @@
 // Copyright (c) 2018-2026 by Jürgen Moßgraber (www.mossgrabers.de)
 // Licensed under LGPLv3 - http://www.gnu.org/licenses/lgpl-3.0.txt
 
+#include <cmath>
 #include <cstring>
 #include <sstream>
 
@@ -57,7 +58,7 @@ void TrackProcessor::Process(std::deque<std::string>& path) noexcept
 	{
 		SetOnlyTrackSelected(track);
 		ScrollTrackIntoView(track);
-		this->model.ResetDeviceSelection();
+		this->model.FollowDeviceTrack(project);
 		return;
 	}
 
@@ -109,6 +110,12 @@ void TrackProcessor::Process(std::deque<std::string>& path) noexcept
 		Undo_EndBlock2(project, "Move track", UNDO_STATE_ALL);
 		PreventUIRefresh(-1);
 		//		}
+		return;
+	}
+
+	if (std::strcmp(cmd, "addEqualizer") == 0)
+	{
+		AddEqualizer(project, track);
 		return;
 	}
 
@@ -212,9 +219,7 @@ void TrackProcessor::Process(std::deque<std::string>& path, int value)
 	{
 		SetOnlyTrackSelected(track);
 		ScrollTrackIntoView(track);
-		const int deviceCount = TrackFX_GetCount(this->model.GetDeviceTrack(project));
-		if (this->model.GetDeviceSelection() >= deviceCount)
-			this->model.ResetDeviceSelection();
+		this->model.FollowDeviceTrack(project);
 		return;
 	}
 
@@ -223,12 +228,8 @@ void TrackProcessor::Process(std::deque<std::string>& path, int value)
 		const bool isSelected = !IsTrackSelected(track);
 		SetTrackSelected(track, isSelected);
 		if (isSelected)
-		{
 			ScrollTrackIntoView(track);
-			const int deviceCount = TrackFX_GetCount(this->model.GetDeviceTrack(project));
-			if (this->model.GetDeviceSelection() >= deviceCount)
-				this->model.ResetDeviceSelection();
-		}
+		this->model.FollowDeviceTrack(project);
 		return;
 	}
 
@@ -269,6 +270,8 @@ void TrackProcessor::Process(std::deque<std::string>& path, int value)
 	{
 		Undo_BeginBlock2(project);
 		SetTrackUIMute(track, value, IGNORE_GROUP_FLAGS);
+		// Reaper ignores the change if the track is locked, always send back the current state
+		this->model.GetTrack(trackIndex)->mute = -1;
 		Undo_EndBlock2(project, "Toggle track mute", UNDO_STATE_ALL);
 		return;
 	}
@@ -375,6 +378,18 @@ void TrackProcessor::Process(std::deque<std::string>& path, double value)
 		{
 			// Hardware outputs are indexed before the sends
 			ToggleTrackSendUIMute(track, GetTrackNumSends(track, 1) + sendIndex);
+			return;
+		}
+		// The knob was released
+		if (std::strcmp(subcmd, "touch") == 0 && value <= 0)
+		{
+			// Hardware outputs are indexed before the sends
+			const int sendUIIndex = GetTrackNumSends(track, 1) + sendIndex;
+			double sendVolume{ 0 };
+			double sendPan{ 0 };
+			// 1 = end of edit
+			if (GetTrackSendUIVolPan(track, sendUIIndex, &sendVolume, &sendPan))
+				SetTrackSendUIVol(track, sendUIIndex, sendVolume, 1);
 		}
 		return;
 	}
@@ -397,7 +412,10 @@ void TrackProcessor::Process(std::deque<std::string>& path, double value)
 		if (!GetTCPFXParm(project, track, fxParamNo, &fxindexOut, &parmidxOut))
 			return;
 		if (std::strcmp(SafeGet(path, 3), "value") == 0)
-			TrackFX_SetParamNormalized(track, fxindexOut, parmidxOut, value);
+			Parameter::SetValue(track, fxindexOut, parmidxOut, value);
+		// The knob was released
+		else if (std::strcmp(SafeGet(path, 3), "touch") == 0 && value <= 0)
+			TrackFX_EndParamEdit(track, fxindexOut, parmidxOut);
 		return;
 	}
 }
@@ -422,6 +440,12 @@ void TrackProcessor::Process(std::deque<std::string>& path, const std::string& v
 	if (std::strcmp(cmd, "color") == 0)
 	{
 		SetColorOfTrack(project, track, value);
+		return;
+	}
+
+	if (std::strcmp(cmd, "addDevice") == 0)
+	{
+		AddDevice(project, track, value);
 		return;
 	}
 
@@ -584,12 +608,8 @@ void TrackProcessor::CreateMidiClip(ReaProject* project, MediaTrack* track, int 
 
 	// Create a new midi clip on the given track
 	double cursorPos = GetCursorPositionEx(project);
-	double bpmOut;
-	double bpiOut;
-	GetProjectTimeSignature2(project, &bpmOut, &bpiOut);
-	// Calculate length in seconds of n beats
-	const double length = static_cast<double>(beats) * 60.0 / bpmOut;
-	double end = cursorPos + length;
+	// Respects tempo changes
+	double end = TimeMap2_QNToTime(project, TimeMap2_timeToQN(project, cursorPos) + beats);
 
 	MediaItem* item = CreateNewMIDIItemInProj(track, cursorPos, end, nullptr);
 	if (item != nullptr)
@@ -661,11 +681,13 @@ void TrackProcessor::SetIsActivated(ReaProject* project, MediaTrack* track, bool
 	if (enable)
 	{
 		ExecuteActionsOnTrack(project, track, { UNLOCK_TRACK_CONTROLS, SET_ALL_FX_ONLINE, UNMUTE_TRACKS });
+		Track::SetExtendedState(track, Track::EXT_INACTIVE, "");
 		Undo_EndBlock2(project, "Enable track", UNDO_STATE_ALL);
 	}
 	else
 	{
 		ExecuteActionsOnTrack(project, track, { MUTE_TRACKS, SET_ALL_FX_OFFLINE, LOCK_TRACK_CONTROLS });
+		Track::SetExtendedState(track, Track::EXT_INACTIVE, "1");
 		Undo_EndBlock2(project, "Disable track", UNDO_STATE_ALL);
 	}
 }
@@ -693,6 +715,15 @@ void TrackProcessor::SetInputQuantization(ReaProject* project, MediaTrack* track
 		ExecuteActionsOnTrack(project, track, { ENABLE_MIDI_INPUT_QUANTIZE, SET_MIDI_INPUT_QUANTIZE_1_32 });
 	else
 		ExecuteActionsOnTrack(project, track, { ENABLE_MIDI_INPUT_QUANTIZE });
+	try
+	{
+		// Stored in 1/1000 of a quarter note to be independent of the decimal separator of the system
+		Track::SetExtendedState(track, Track::EXT_INPUT_QUANTIZATION, std::to_string(static_cast<int>(std::lround(resolution * 1000.0))));
+	}
+	catch (...)
+	{
+		// Out of memory, only the displayed value is wrong
+	}
 	Undo_EndBlock2(project, "Set track input quantization", UNDO_STATE_ALL);
 }
 

@@ -23,7 +23,7 @@ public:
 	void Process(std::deque<std::string>& path, double value) noexcept override {};
 
 private:
-	void CreateRegion(ReaProject* project, double start, double length) noexcept;
+	void CreateRegion(ReaProject* project, double start, double end) noexcept;
 };
 
 #endif /* _DBM_PROJECTPROCESSOR_H_ */

@@ -20,7 +20,7 @@
 namespace ProcessProtocol
 {
 	// Increase if anything in the protocol is changed
-	constexpr std::int32_t PROTOCOL_VERSION{ 1 };
+	constexpr std::int32_t PROTOCOL_VERSION{ 2 };
 	// Length (4), type (1) and request number (4)
 	constexpr std::size_t HEADER_SIZE{ 9 };
 	// A larger length means that the data stream is broken

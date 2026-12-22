@@ -74,6 +74,23 @@ void Track::CollectData(std::ostringstream& ss, ReaProject* project, MediaTrack*
 	const int recModeNew = static_cast<int> (GetMediaTrackInfo_Value(track, "I_RECMODE"));
 	this->overdub = Collectors::CollectIntValue(ss, trackAddress + "overdub", this->overdub, recModeNew == 7 ? 1 : 0, dump);
 
+	// Reaper has no function to read the locked state and the input quantization of a track, therefore use the
+	// values which are stored when they are changed. They are saved in the project
+	if (slowUpdate || dump)
+	{
+		bool isInactive = GetExtendedState(track, EXT_INACTIVE) == "1";
+		// The user might have activated the track in Reaper, in that case it is not muted anymore. Remove the
+		// stored value as well otherwise the track would be inactive again when it is muted the next time
+		if (isInactive && (trackState & 8) == 0)
+		{
+			SetExtendedState(track, EXT_INACTIVE, "");
+			isInactive = false;
+		}
+		this->isActivated = Collectors::CollectIntValue(ss, trackAddress + "active", this->isActivated, isInactive ? 0 : 1, dump);
+		const double inputQuantizationNew = std::atoi(GetExtendedState(track, EXT_INPUT_QUANTIZATION).c_str()) / 1000.0;
+		this->inputQuantization = Collectors::CollectDoubleValue(ss, trackAddress + "inQuantResolution", this->inputQuantization, inputQuantizationNew, dump);
+	}
+
 	// Track color
 	int red {-1};
 	int green {-1};
@@ -128,6 +145,44 @@ std::unique_ptr<Send>& Track::GetSend(const int index)
 			this->sends.push_back(std::make_unique<Send>());
 	}
 	return this->sends.at(index);
+}
+
+
+/**
+ * Store a value in the extended state of a track. It is saved with the project.
+ *
+ * @param track The track
+ * @param name The name of the state
+ * @param value The value to store, if empty the state is removed
+ */
+void Track::SetExtendedState(MediaTrack* track, const char* name, const std::string& value) noexcept
+{
+	try
+	{
+		std::string buffer = value;
+		buffer.push_back('\0');
+		GetSetMediaTrackInfo_String(track, name, &buffer.front(), true);
+	}
+	catch (...)
+	{
+		// Out of memory
+	}
+}
+
+
+/**
+ * Get a value from the extended state of a track.
+ *
+ * @param track The track
+ * @param name The name of the state
+ * @return The value, empty if not present
+ */
+std::string Track::GetExtendedState(MediaTrack* track, const char* name)
+{
+	// The function expects a large buffer
+	char buffer[2048] = {};
+	DISABLE_WARNING_ARRAY_POINTER_DECAY
+	return GetSetMediaTrackInfo_String(track, name, buffer, false) ? buffer : "";
 }
 
 

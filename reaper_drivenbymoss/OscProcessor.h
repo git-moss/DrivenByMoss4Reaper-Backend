@@ -253,6 +253,39 @@ protected:
 	}
 
 
+	/**
+	 * Add a device to the end of the device chain of a track.
+	 *
+	 * @param project The Reaper project
+	 * @param track The track
+	 * @param deviceName The creation name of the device
+	 */
+	void AddDevice(ReaProject* project, MediaTrack* track, const std::string& deviceName) noexcept
+	{
+		Undo_BeginBlock2(project);
+		const int position = TrackFX_AddByName(track, deviceName.c_str(), false, -1);
+		Undo_EndBlock2(project, "Add device", UNDO_STATE_FX);
+		if (position >= 0)
+			this->model.SelectDevice(project, track, position);
+	}
+
+
+	/**
+	 * Add a ReaEQ to a track if there is none.
+	 *
+	 * @param project The Reaper project
+	 * @param track The track
+	 */
+	void AddEqualizer(ReaProject* project, MediaTrack* track) noexcept
+	{
+		Undo_BeginBlock2(project);
+		const int position = TrackFX_GetEQ(track, true);
+		Undo_EndBlock2(project, "Add equalizer", UNDO_STATE_FX);
+		if (position >= 0)
+			this->model.SelectDevice(project, track, position);
+	}
+
+
 	bool IsNumber(const std::string& s) const
 	{
 		return !s.empty() && std::all_of(s.begin(), s.end(), ::isdigit);

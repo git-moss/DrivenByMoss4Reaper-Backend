@@ -17,11 +17,8 @@ EqDeviceProcessor::EqDeviceProcessor(Model& aModel) : DeviceProcessor(aModel)
 
 
 /** {@inheritDoc} */
-int EqDeviceProcessor::GetDeviceSelection() noexcept
+int EqDeviceProcessor::GetSelectedDeviceAddress(MediaTrack* track) noexcept
 {
-	MediaTrack* track = this->model.GetDeviceTrack(ReaperUtils::GetProject());
-	if (track == nullptr)
-		return -1;
 	return TrackFX_GetEQ(track, false);
 }
 

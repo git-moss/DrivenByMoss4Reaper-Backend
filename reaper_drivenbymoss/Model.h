@@ -4,6 +4,8 @@
 #ifndef _DBM_MODEL_H_
 #define _DBM_MODEL_H_
 
+#include <map>
+#include <string>
 #include <vector>
 #include <mutex>
 
@@ -68,12 +70,36 @@ public:
 	bool ShouldDump();
 
 	MediaTrack* GetDeviceTrack(ReaProject* project) const noexcept;
+	int GetDeviceCount(MediaTrack* track) const noexcept;
+	int GetDeviceAddress(MediaTrack* track, int position) const noexcept;
+	bool IsInDeviceContainer() const noexcept;
+	static int GetContainerSize(MediaTrack* track, int address) noexcept;
+	static int GetContainerItemAddress(MediaTrack* track, int container, int position) noexcept;
 	int GetDeviceSelection() noexcept;
 	void SetDeviceSelection(int position) noexcept;
+	void SelectDevice(ReaProject* project, MediaTrack* track, int address) noexcept;
 	void ResetDeviceSelection() noexcept;
+	void FollowDeviceTrack(ReaProject* project) noexcept;
+	void FollowFocusedDevice(ReaProject* project, MediaTrack* track, int address) noexcept;
+	void EnterDeviceContainer(ReaProject* project) noexcept;
+	void LeaveDeviceContainer(ReaProject* project) noexcept;
 
 private:
+	void StoreDeviceSelection(MediaTrack* track) noexcept;
+	void UpdateDeviceContainer(MediaTrack* track);
+	bool ShowDevice(MediaTrack* track, const std::string& deviceID);
+	bool FindDevice(MediaTrack* track, const std::string& deviceID, int container);
+
 	FunctionExecutor& functionExecutor;
+	// The track to which the device selection belongs
+	MediaTrack* deviceTrack{ nullptr };
+	std::string deviceTrackID;
+	// The address and ID of the container of which the devices are shown, -1 if it is the device chain of the track
+	int deviceContainer{ -1 };
+	std::string deviceContainerID;
+	std::string focusedDeviceID;
+	// The IDs of the selected devices, the key is the ID of the track
+	std::map<std::string, std::string> selectedDevices;
 	std::vector<std::unique_ptr<Track>> tracks;
 	std::vector<std::unique_ptr<Marker>> markers;
 	std::vector<std::unique_ptr<Marker>> regions;

@@ -43,6 +43,7 @@ std::string DataCollector::CollectData(const bool& dump, ActionProcessor& action
 
 	ReaProject* project = ReaperUtils::GetProject();
 
+	this->model.FollowDeviceTrack(project);
 	MediaTrack* track = this->model.GetDeviceTrack(project);
 	const bool hasTrackChanged = selectedTrack != track;
 	selectedTrack = track;
@@ -99,6 +100,11 @@ void DataCollector::CollectProjectData(std::ostringstream& ss, ReaProject* proje
 	this->canUndo = Collectors::CollectIntValue(ss, "/project/canUndo", this->canUndo, Undo_CanUndo2(project) == nullptr ? 0 : 1, dump);
 	this->canRedo = Collectors::CollectIntValue(ss, "/project/canRedo", this->canRedo, Undo_CanRedo2(project) == nullptr ? 0 : 1, dump);
 	this->isDirty = Collectors::CollectIntValue(ss, "/project/isDirty", this->isDirty, IsProjectDirty(project), dump);
+
+	// Visibility of the mixer sections: FX inserts, sends and FX parameters
+	this->mixerDevices = Collectors::CollectIntValue(ss, "/mixer/devices", this->mixerDevices, GetToggleCommandState(40549) > 0 ? 1 : 0, dump);
+	this->mixerSends = Collectors::CollectIntValue(ss, "/mixer/sends", this->mixerSends, GetToggleCommandState(40557) > 0 ? 1 : 0, dump);
+	this->mixerParameters = Collectors::CollectIntValue(ss, "/mixer/parameters", this->mixerParameters, GetToggleCommandState(40910) > 0 ? 1 : 0, dump);
 }
 
 
@@ -118,6 +124,13 @@ void DataCollector::CollectTransportData(std::ostringstream& ss, ReaProject* pro
 	this->play = Collectors::CollectIntValue(ss, "/play", this->play, (playState & 1) > 0, dump);
 	this->record = Collectors::CollectIntValue(ss, "/record", this->record, (playState & 4) > 0, dump);
 	this->repeat = Collectors::CollectIntValue(ss, "/repeat", this->repeat, GetSetRepeat(-1), dump);
+	// Record mode, 0 = normal, 1 = selected item auto-punch, 2 = time selection auto-punch
+	int punchModeNew{ 0 };
+	if (GetToggleCommandState(40076) > 0)
+		punchModeNew = 2;
+	else if (GetToggleCommandState(40253) > 0)
+		punchModeNew = 1;
+	this->punchMode = Collectors::CollectIntValue(ss, "/punchmode", this->punchMode, punchModeNew, dump);
 	// The tempo
 	this->tempo = Collectors::CollectDoubleValue(ss, "/tempo", this->tempo, Master_GetTempo(), dump);
 
@@ -163,6 +176,8 @@ void DataCollector::CollectTransportData(std::ostringstream& ss, ReaProject* pro
 	// Result is in seconds
 	TimeMap_GetTimeSigAtTime(project, cursorPos, &timesig, &denomOut, &startBPM);
 	this->playPosition = Collectors::CollectDoubleValue(ss, "/time", this->playPosition, cursorPos, dump);
+	// Result is in quarter notes, respects tempo changes
+	this->playPositionQN = Collectors::CollectDoubleValue(ss, "/time/qn", this->playPositionQN, TimeMap2_timeToQN(project, cursorPos), dump);
 	// Add project offset, if configured in project settings
 	const double timeOffset = GetProjectTimeOffset(project, false);
 	format_timestr(timeOffset + cursorPos, timeStrPointer, TIME_LENGTH);
@@ -193,6 +208,10 @@ void DataCollector::CollectTransportData(std::ostringstream& ss, ReaProject* pro
 	ReplaceCommaWithDot(timeStr);
 	this->strLoopLengthBeat = Collectors::CollectStringValue(ss, "/time/loop/length/beat", this->strLoopLengthBeat, timeStr, dump);
 
+	// Loop start and end in quarter notes, respects tempo changes
+	this->loopStartQN = Collectors::CollectDoubleValue(ss, "/time/qn/loopstart", this->loopStartQN, TimeMap2_timeToQN(project, startOut), dump);
+	this->loopEndQN = Collectors::CollectDoubleValue(ss, "/time/qn/loopend", this->loopEndQN, TimeMap2_timeToQN(project, endOut), dump);
+
 	// Additional info
 	this->followPlayback = Collectors::CollectIntValue(ss, "/followPlayback", this->followPlayback, GetToggleCommandState(40036), dump);
 	this->automationMode = Collectors::CollectIntValue(ss, "/automode", this->automationMode, GetGlobalAutomationOverride(), dump);
@@ -214,7 +233,7 @@ void DataCollector::CollectTransportData(std::ostringstream& ss, ReaProject* pro
  */
 void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* project, MediaTrack* track, const bool& dump)
 {
-	this->model.deviceCount = Collectors::CollectIntValue(ss, "/device/count", this->model.deviceCount, TrackFX_GetCount(track), dump);
+	this->model.deviceCount = Collectors::CollectIntValue(ss, "/device/count", this->model.deviceCount, this->model.GetDeviceCount(track), dump);
 	int deviceIndex = this->model.deviceCount == 0 ? -1 : this->model.GetDeviceSelection();
 
 	if (this->model.deviceCount > 0)
@@ -236,16 +255,15 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 		int fxIndex;
 		if (GetTouchedOrFocusedFX(1, &trackIndex, &itemIndex, &takeIndex, &fxIndex, nullptr))
 		{
-			// Only accept track FX
-			if (trackIndex != -1 && fxIndex != -1 && itemIndex == -1 && takeIndex == -1 && fxIndex < 0x1000000)
+			// Only accept track FX, they might be in a container
+			if (trackIndex != -1 && fxIndex != -1 && itemIndex == -1 && takeIndex == -1 && (fxIndex & 0x1000000) == 0)
 			{
 				const MediaTrack* mediaTrack = GetTrack(project, trackIndex);
 				// Ensure that the track is selected. We cannot select it because otherwise the track can never be 
 				// de-selected again since there is currently no way to clear or set the focused device state
 				if (mediaTrack == track)
 				{
-					if (deviceIndex != fxIndex || mediaTrack != track)
-						this->model.SetDeviceSelection(fxIndex);
+					this->model.FollowFocusedDevice(project, track, fxIndex);
 					int touchedTrackIndex;
 					int touchedItemIndex;
 					int touchedTakeIndex;
@@ -261,13 +279,22 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 				}
 			}
 		}
+		else
+			this->model.FollowFocusedDevice(project, track, -1);
 
 		deviceIndex = this->model.GetDeviceSelection();
 	}
+	const int deviceAddress = this->model.GetDeviceAddress(track, deviceIndex);
+
+	// Immediately update the names if a different device was selected
+	const GUID* deviceID = deviceIndex >= 0 ? TrackFX_GetFXGUID(track, deviceAddress) : nullptr;
+	const GUID deviceIDNew = deviceID == nullptr ? GUID{} : *deviceID;
+	const bool slowUpdate = this->slowCounter == 0 || std::memcmp(&deviceIDNew, &this->selectedDeviceID, sizeof(GUID)) != 0;
+	this->selectedDeviceID = deviceIDNew;
 
 	this->deviceExists = Collectors::CollectIntValue(ss, "/device/exists", this->deviceExists, deviceIndex >= 0 ? 1 : 0, dump);
 	this->devicePosition = Collectors::CollectIntValue(ss, "/device/position", this->devicePosition, deviceIndex, dump);
-	this->deviceWindow = Collectors::CollectIntValue(ss, "/device/window", this->deviceWindow, this->deviceExists ? TrackFX_GetOpen(track, deviceIndex) : 0, dump);
+	this->deviceWindow = Collectors::CollectIntValue(ss, "/device/window", this->deviceWindow, this->deviceExists ? TrackFX_GetOpen(track, deviceAddress) : 0, dump);
 	
 	this->model.deviceExpanded = TrackFX_GetChainVisible(track) == -1;
 	this->deviceExpanded = Collectors::CollectIntValue(ss, "/device/expand", this->deviceExpanded, this->model.deviceExpanded ? 1 : 0, dump);
@@ -276,25 +303,29 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 	std::string strBuffer(LENGTH, 0);
 	char* strBufferPointer = &*strBuffer.begin();
 
-	if (this->slowCounter == 0 || dump)
+	if (slowUpdate || dump)
 	{
-		bool resultValue = this->deviceExists ? TrackFX_GetFXName(track, deviceIndex, strBufferPointer, LENGTH) : false;
+		bool resultValue = this->deviceExists ? TrackFX_GetFXName(track, deviceAddress, strBufferPointer, LENGTH) : false;
 		this->deviceName = Collectors::CollectStringValue(ss, "/device/name", this->deviceName, resultValue ? strBuffer : "", dump);
-		this->deviceBypass = Collectors::CollectIntValue(ss, "/device/bypass", this->deviceBypass, this->deviceExists && TrackFX_GetEnabled(track, deviceIndex) ? 0 : 1, dump);
+		this->devicePreset = Collectors::CollectStringValue(ss, "/device/preset", this->devicePreset, this->deviceExists ? GetPresetName(track, deviceAddress) : "", dump);
+		this->deviceBypass = Collectors::CollectIntValue(ss, "/device/bypass", this->deviceBypass, this->deviceExists && TrackFX_GetEnabled(track, deviceAddress) ? 0 : 1, dump);
+		this->deviceNested = Collectors::CollectIntValue(ss, "/device/nested", this->deviceNested, this->model.IsInDeviceContainer() ? 1 : 0, dump);
+		this->deviceContainerSize = Collectors::CollectIntValue(ss, "/device/container", this->deviceContainerSize, this->deviceExists ? Model::GetContainerSize(track, deviceAddress) : -1, dump);
 
 		for (int index = 0; index < Model::DEVICE_BANK_SIZE; index++)
 		{
 			const int position = this->model.deviceBankOffset + index;
+			const int address = this->model.GetDeviceAddress(track, position);
 			const int bankDeviceIndex = index + 1;
 
 			std::ostringstream das;
 			das << "/device/sibling/" << bankDeviceIndex << "/name";
-			resultValue = TrackFX_GetFXName(track, position, strBufferPointer, LENGTH);
+			resultValue = TrackFX_GetFXName(track, address, strBufferPointer, LENGTH);
 			Collectors::CollectStringArrayValue(ss, das.str(), index, deviceSiblings, resultValue ? strBufferPointer : "", dump);
 
 			std::ostringstream bys;
 			bys << "/device/sibling/" << bankDeviceIndex << "/bypass";
-			const int isBypassed = TrackFX_GetEnabled(track, position) ? 0 : 1;
+			const int isBypassed = TrackFX_GetEnabled(track, address) ? 0 : 1;
 			Collectors::CollectIntArrayValue(ss, bys.str(), index, deviceSiblingsBypass, isBypassed, dump);
 
 			std::ostringstream pys;
@@ -308,12 +339,10 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 	}
 
 	// Cursor device parameters
-	const int paramCount = this->deviceExists ? TrackFX_GetNumParams(track, deviceIndex) : 0;
+	const int paramCount = this->deviceExists ? TrackFX_GetNumParams(track, deviceAddress) : 0;
 	this->model.deviceParamCount = Collectors::CollectIntValue(ss, "/device/param/count", this->model.deviceParamCount, paramCount, dump);
-	const bool slowUpdate = this->slowCounter == 0;
-	const GUID* deviceID = this->deviceExists ? TrackFX_GetFXGUID(track, deviceIndex) : nullptr;
 	for (int index = 0; index < paramCount; index++)
-		this->model.GetParameter(index)->CollectData(ss, track, deviceIndex, deviceID, slowUpdate, dump);
+		this->model.GetParameter(index)->CollectData(ss, track, deviceAddress, deviceID, slowUpdate, dump);
 
 	// 
 	// First instrument (primary) data
@@ -327,6 +356,9 @@ void DataCollector::CollectDeviceData(std::ostringstream& ss, ReaProject* projec
 	this->instrumentWindow = Collectors::CollectIntValue(ss, "/primary/window", this->instrumentWindow, instrumentExistsNew && TrackFX_GetOpen(track, instrumentIndex) ? 1 : 0, dump);
 	this->instrumentBypass = Collectors::CollectIntValue(ss, "/primary/bypass", this->instrumentBypass, instrumentExistsNew && TrackFX_GetEnabled(track, instrumentIndex) ? 0 : 1, dump);
 	this->instrumentName = Collectors::CollectStringValue(ss, "/primary/name", this->instrumentName, result ? strBuffer : "", dump);
+
+	if (slowUpdate || dump)
+		this->instrumentPreset = Collectors::CollectStringValue(ss, "/primary/preset", this->instrumentPreset, instrumentExistsNew ? GetPresetName(track, instrumentIndex) : "", dump);
 
 	const int instParamCount = this->instrumentExists ? TrackFX_GetNumParams(track, instrumentIndex) : 0;
 	this->instrumentParameterCount = Collectors::CollectIntValue(ss, "/primary/param/count", this->instrumentParameterCount, instParamCount, dump);
@@ -672,20 +704,20 @@ std::string DataCollector::CollectClipNotes(ReaProject* project, MediaItem* item
  */
 void DataCollector::CollectBrowserData(std::ostringstream& ss, MediaTrack* track, const bool& dump)
 {
-	const int deviceIndex = this->model.GetDeviceSelection();
+	const int deviceAddress = this->model.GetDeviceAddress(track, this->model.GetDeviceSelection());
 
 	// Get the filename which contains the available presets of the device
 	constexpr int BUFFER_LENGTH = 1024;
 	std::string strBuffer(BUFFER_LENGTH, 0);
 	char* strBufferPointer = &*strBuffer.begin();
-	TrackFX_GetUserPresetFilename(track, deviceIndex, strBufferPointer, BUFFER_LENGTH);
+	TrackFX_GetUserPresetFilename(track, deviceAddress, strBufferPointer, BUFFER_LENGTH);
 	this->devicePresetFilename = Collectors::CollectStringValue(ss, "/browser/presetsfile", this->devicePresetFilename, strBufferPointer, dump);
 
 	// Get the current preset index and name
-	TrackFX_GetPreset(track, deviceIndex, strBufferPointer, BUFFER_LENGTH);
+	TrackFX_GetPreset(track, deviceAddress, strBufferPointer, BUFFER_LENGTH);
 	this->devicePresetName = Collectors::CollectStringValue(ss, "/browser/selected/name", this->devicePresetName, strBufferPointer, dump);
 	int numberOfPresets;
-	const int selectedIndex = TrackFX_GetPresetIndex(track, deviceIndex, &numberOfPresets);
+	const int selectedIndex = TrackFX_GetPresetIndex(track, deviceAddress, &numberOfPresets);
 	this->devicePresetIndex = Collectors::CollectIntValue(ss, "/browser/selected/index", this->devicePresetIndex, selectedIndex, dump);
 }
 
@@ -753,6 +785,7 @@ void DataCollector::CollectSessionData(std::ostringstream& ss, ReaProject* proje
 
 		int realCount{ 0 };
 		std::ostringstream allClipStr;
+		allClipStr.precision(POSITION_PRECISION);
 
 		for (int i = 0; i < itemCount; i++)
 		{
@@ -763,7 +796,7 @@ void DataCollector::CollectSessionData(std::ostringstream& ss, ReaProject* proje
 			if (take == nullptr)
 				continue;
 
-			// Format track index, clip index, name, selected state and color in one string
+			// Format track index, clip index, name, selected state, color, mute state and range in one string
 			DISABLE_WARNING_ARRAY_POINTER_DECAY
 			if (GetSetMediaItemTakeInfo_String(take, "P_NAME", buf, false))
 			{
@@ -785,7 +818,11 @@ void DataCollector::CollectSessionData(std::ostringstream& ss, ReaProject* proje
 			allClipStr << ";" << Collectors::FormatColor(red, green, blue).c_str();
 
 			const bool isMuted = *static_cast<bool*> (GetSetMediaItemInfo(item, "B_MUTE", nullptr));
-			allClipStr << ";" << (isMuted ? "1" : "0") << ";";
+			allClipStr << ";" << (isMuted ? "1" : "0");
+
+			// The range of the clip in seconds
+			const double itemStart = GetMediaItemInfo_Value(item, "D_POSITION");
+			allClipStr << ";" << itemStart << ";" << (itemStart + GetMediaItemInfo_Value(item, "D_LENGTH")) << ";";
 
 			realCount++;
 		}
@@ -839,6 +876,22 @@ void DataCollector::CollectNoteRepeatData(std::ostringstream& ss, ReaProject* pr
 
 	const int repeatVelocityNew = position > -1 ? static_cast<int> (TrackFX_GetParam(track, inputPosition, NoteRepeatProcessor::MIDI_ARP_PARAM_VELOCITY, &minVal, &maxVal)) : 0;
 	this->repeatVelocity = Collectors::CollectIntValue(ss, "/noterepeat/velocity", this->repeatVelocity, repeatVelocityNew == 0 ? 1 : 0, dump);
+}
+
+
+/**
+ * Get the name of the current preset of a device.
+ *
+ * @param track The track
+ * @param deviceIndex The index of the device
+ * @return The name of the preset, empty if there is none. This is the full path for factory presets of VST3 plugins
+ */
+std::string DataCollector::GetPresetName(MediaTrack* track, int deviceIndex)
+{
+	char buffer[1024] = {};
+	DISABLE_WARNING_ARRAY_POINTER_DECAY
+	TrackFX_GetPreset(track, deviceIndex, buffer, sizeof(buffer));
+	return buffer;
 }
 
 

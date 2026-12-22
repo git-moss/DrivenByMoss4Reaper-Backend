@@ -35,6 +35,8 @@ public:
 	int monitor{ 0 };
 	int autoMonitor{ 0 };
 	int overdub{ 0 };
+	int isActivated{ -1 };
+	double inputQuantization{ -1 };
 
 	std::string color;
 
@@ -58,6 +60,14 @@ public:
 	void CollectData(std::ostringstream& ss, ReaProject* project, MediaTrack* track, int trackIndex, const bool& slowUpdate, const bool& dump);
 
 	std::unique_ptr<Send>& GetSend(const int index);
+
+	/** The name of the extended state which marks a track as deactivated. */
+	static constexpr const char* EXT_INACTIVE = "P_EXT:DrivenByMoss_Inactive";
+	/** The name of the extended state which stores the MIDI input quantization in 1/1000 of a quarter note. */
+	static constexpr const char* EXT_INPUT_QUANTIZATION = "P_EXT:DrivenByMoss_InputQuantization";
+
+	static void SetExtendedState(MediaTrack* track, const char* name, const std::string& value) noexcept;
+	static std::string GetExtendedState(MediaTrack* track, const char* name);
 
 	double GetVolume(MediaTrack* track, double position) const noexcept;
 	double GetPan(MediaTrack* track, double position) const noexcept;

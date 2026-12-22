@@ -37,6 +37,7 @@ public:
 	void DelayUpdate(std::string processor);
 
 private:
+	static std::string GetPresetName(MediaTrack* track, int deviceIndex);
 	const static int DELAY{ 300 };
 	static const int SLOW_UPDATE{ 16 };
 	// The number of digits to use for positions, the default (6) is not sufficient for positions above 1000
@@ -85,6 +86,7 @@ private:
 	int globalTimesig{ -1 };
 	int globalDenomOut{ -1 };
 	double playPosition{};
+	double playPositionQN{};
 	std::string strPlayPosition{};
 	std::string strBeatPosition{};
 	int play{};
@@ -94,6 +96,12 @@ private:
 	int followPlayback{ 0 };
 	double loopStart{};
 	double loopLength{};
+	int punchMode{ 0 };
+	int mixerDevices{ 0 };
+	int mixerSends{ 0 };
+	int mixerParameters{ 0 };
+	double loopStartQN{};
+	double loopEndQN{};
 	std::string strLoopStart{};
 	std::string strLoopLength{};
 	std::string strLoopStartBeat{};
@@ -124,7 +132,11 @@ private:
 	int deviceWindow{ -1 };
 	int deviceExpanded{ -1 };
 	std::string deviceName{};
+	std::string devicePreset{};
 	int deviceBypass{};
+	GUID selectedDeviceID{};
+	int deviceNested{ 0 };
+	int deviceContainerSize{ -1 };
 	int touchedParam{ -1 };
 	std::vector<std::string> deviceSiblings;
 	std::vector<int> deviceSiblingsSelection;
@@ -137,6 +149,7 @@ private:
 	int instrumentBypass{ -1 };
 	int instrumentPosition{ -1 };
 	std::string instrumentName{};
+	std::string instrumentPreset{};
 	int instrumentParameterCount{ 0 };
 
 	// Equalizer device values

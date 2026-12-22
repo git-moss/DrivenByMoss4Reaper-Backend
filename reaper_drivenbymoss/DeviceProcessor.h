@@ -24,10 +24,10 @@ public:
 	void Process(std::deque<std::string>& path, const std::vector<std::string>& values) noexcept override {};
 
 protected:
-	virtual int GetDeviceSelection() noexcept;
+	virtual int GetSelectedDeviceAddress(MediaTrack* track) noexcept;
 
 private:
-	void SetDeviceSelection(int position) noexcept;
+	void AddDeviceToContainer(ReaProject* project, MediaTrack* track, int address, const char* deviceName) noexcept;
 };
 
 
@@ -40,7 +40,7 @@ public:
 	InstrumentDeviceProcessor(Model& aModel) : DeviceProcessor(aModel) {};
 
 protected:
-	int GetDeviceSelection() noexcept override;
+	int GetSelectedDeviceAddress(MediaTrack* track) noexcept override;
 };
 
 #endif /* _DBM_DEVICEPROCESSOR_H_ */

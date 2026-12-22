@@ -18,6 +18,20 @@ MastertrackProcessor::MastertrackProcessor(Model& aModel) : OscProcessor(aModel)
 
 
 /** {@inheritDoc} */
+void MastertrackProcessor::Process(std::deque<std::string>& path) noexcept
+{
+	if (path.empty())
+		return;
+
+	if (std::strcmp(SafeGet(path, 0), "addEqualizer") == 0)
+	{
+		ReaProject* project = ReaperUtils::GetProject();
+		AddEqualizer(project, GetMasterTrack(project));
+	}
+}
+
+
+/** {@inheritDoc} */
 void MastertrackProcessor::Process(std::deque<std::string>& path, int value) noexcept
 {
 	if (path.empty())
@@ -29,7 +43,7 @@ void MastertrackProcessor::Process(std::deque<std::string>& path, int value) noe
 	{
 		SetOnlyTrackSelected(track);
 		SetMixerScroll(track);
-		this->model.ResetDeviceSelection();
+		this->model.FollowDeviceTrack(ReaperUtils::GetProject());
 		return;
 	}
 
@@ -103,7 +117,10 @@ void MastertrackProcessor::Process(std::deque<std::string>& path, double value) 
 		if (!GetTCPFXParm(project, track, fxParamNo, &fxindexOut, &parmidxOut))
 			return;
 		if (std::strcmp(SafeGet(path, 2), "value") == 0)
-			TrackFX_SetParamNormalized(track, fxindexOut, parmidxOut, value);
+			Parameter::SetValue(track, fxindexOut, parmidxOut, value);
+		// The knob was released
+		else if (std::strcmp(SafeGet(path, 2), "touch") == 0 && value <= 0)
+			TrackFX_EndParamEdit(track, fxindexOut, parmidxOut);
 		return;
 	}
 }
@@ -120,6 +137,12 @@ void MastertrackProcessor::Process(std::deque<std::string>& path, const std::str
 	if (std::strcmp(cmd, "color") == 0)
 	{
 		SetColorOfTrack(project, track, value);
+		return;
+	}
+
+	if (std::strcmp(cmd, "addDevice") == 0)
+	{
+		AddDevice(project, track, value);
 		return;
 	}
 }

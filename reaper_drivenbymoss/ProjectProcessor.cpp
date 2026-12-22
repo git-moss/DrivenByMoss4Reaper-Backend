@@ -73,20 +73,18 @@ void ProjectProcessor::Process(std::deque<std::string>& path, int value)
 			EnumProjectMarkers2(project, index, nullptr, nullptr, &rgnend, nullptr, nullptr);
 		}
 
-		// Calculate length in seconds of n beats
-		double bpmOut;
-		GetProjectTimeSignature2(project, &bpmOut, nullptr);
-		const double length = static_cast<double>(value) * 60.0 / bpmOut;
-		CreateRegion(project, rgnend, length);
+		// Add n beats, respects tempo changes
+		const double end = TimeMap2_QNToTime(project, TimeMap2_timeToQN(project, rgnend) + value);
+		CreateRegion(project, rgnend, end);
 
 		return;
 	}
 }
 
 
-void ProjectProcessor::CreateRegion(ReaProject* project, double start, double length) noexcept
+void ProjectProcessor::CreateRegion(ReaProject* project, double start, double end) noexcept
 {
 	Undo_BeginBlock2(project);
-	AddProjectMarker(project, true, start, start + length, nullptr, 0);
+	AddProjectMarker(project, true, start, end, nullptr, 0);
 	Undo_EndBlock2(project, "Add region marker", UNDO_STATE_ALL);
 }

@@ -4,6 +4,10 @@
 #ifndef _DBM_TRANSPORTPROCESSOR_H_
 #define _DBM_TRANSPORTPROCESSOR_H_
 
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
 #include "WrapperGSL.h"
 #include "OscProcessor.h"
 #include "ReaperUtils.h"
@@ -132,9 +136,14 @@ public:
 		}
 
 		const char* cmd = SafeGet(path, 0);
-		if (std::strcmp(cmd, "nosnap") == 0)
+		if (std::strcmp(cmd, "beats") == 0)
 		{
-			SetEditCurPos2(project, value, true, true);
+			// The value is in quarter notes
+			const double time = TimeMap2_QNToTime(project, value);
+			if (std::strcmp(SafeGet(path, 1), "nosnap") == 0)
+				SetEditCurPos2(project, time, true, true);
+			else
+				SetEditCurPos2(project, SnapToGrid(project, (std::min)(time, GetProjectLength(project))), true, true);
 			return;
 		}
 
@@ -145,11 +154,15 @@ public:
 			GetSet_LoopTimeRange(false, true, &startOut, &endOut, false);
 
 			const char* loopCmd = SafeGet(path, 1);
-			double adjusted = SnapToGrid(project, value);
+			// The value is in quarter notes
+			double adjusted = TimeMap2_QNToTime(project, value);
+			if (std::strcmp(SafeGet(path, 2), "nosnap") != 0)
+				adjusted = SnapToGrid(project, adjusted);
 			if (std::strcmp(loopCmd, "start") == 0)
 			{
-				const double offset = adjusted - startOut;
-				double end = offset + endOut;
+				// Keep the length in quarter notes since the tempo might be different at the new position
+				const double lengthQN = TimeMap2_timeToQN(project, endOut) - TimeMap2_timeToQN(project, startOut);
+				double end = TimeMap2_QNToTime(project, TimeMap2_timeToQN(project, adjusted) + lengthQN);
 				GetSet_LoopTimeRange(true, true, &adjusted, &end, false);
 			}
 			else
@@ -217,31 +230,199 @@ class QuantizeProcessor : public OscProcessor
 public:
 	QuantizeProcessor(Model& aModel) : OscProcessor(aModel) {};
 
+	/**
+	 * Quantize the start of all notes of the active take of the first selected media item. The length of the
+	 * notes is not changed.
+	 *
+	 * @param path Must be empty
+	 * @param value The amount to move the notes towards the grid in the range of [0..1]
+	 */
 	void Process(std::deque<std::string>& path, double value) noexcept override
 	{
-		if (!path.empty())
+		if (!path.empty() || value < 0.000001 || value > 1)
 			return;
 
-		// Amount value currently not possible to use
+		ReaProject* project = ReaperUtils::GetProject();
+		MediaItem* item = GetSelectedMediaItem(project, 0);
+		if (item == nullptr)
+			return;
+		MediaItem_Take* take = GetActiveTake(item);
+		if (take == nullptr || !TakeIsMIDI(take))
+			return;
 
-		HWND activeMidiEditor = MIDIEditor_GetActive();
-		const bool isNotOpen = activeMidiEditor == nullptr;
+		int noteCount{ 0 };
+		if (MIDI_CountEvts(take, &noteCount, nullptr, nullptr) == 0 || noteCount == 0)
+			return;
 
-		// MAIN section action 40153: "open selected item in MIDI editor"
-		Main_OnCommand(40153, 0);
-		activeMidiEditor = MIDIEditor_GetActive();
-		// Select all notes
-		MIDIEditor_OnCommand(activeMidiEditor, 40003);
-		// Quantize all notes
-		MIDIEditor_OnCommand(activeMidiEditor, 40728);
-		// Close Window (only if it was not open before)
-		if (isNotOpen)
-			MIDIEditor_OnCommand(activeMidiEditor, 2);
+		double grid{ 0 };
+		double swing{ 0 };
+		bool isMeasureGrid{ false };
+		GetGrid(project, grid, swing, isMeasureGrid);
+		if (!isMeasureGrid && grid <= 0)
+			return;
+
+		std::vector<QuantizedNote> notes;
+		try
+		{
+			notes.reserve(noteCount);
+		}
+		catch (...)
+		{
+			// Out of memory
+			return;
+		}
+
+		for (int id = 0; id < noteCount; id++)
+		{
+			double ppqStart{ 0 };
+			double ppqEnd{ 0 };
+			int channel{ 0 };
+			int pitch{ 0 };
+			if (!MIDI_GetNote(take, id, nullptr, nullptr, &ppqStart, &ppqEnd, &channel, &pitch, nullptr))
+				return;
+
+			const double start = MIDI_GetProjQNFromPPQPos(take, ppqStart);
+			const double end = MIDI_GetProjQNFromPPQPos(take, ppqEnd);
+
+			double measureStart{ 0 };
+			double measureEnd{ 0 };
+			TimeMap_QNToMeasures(project, start, &measureStart, &measureEnd);
+			const double noteGrid = isMeasureGrid ? measureEnd - measureStart : grid;
+			const double newStart = start + (GetClosestGridPosition(start, measureStart, measureEnd, noteGrid, swing) - start) * value;
+
+			notes.push_back({ MIDI_GetPPQPosFromProjQN(take, newStart), MIDI_GetPPQPosFromProjQN(take, newStart + end - start), channel, pitch });
+		}
+
+		PreventUIRefresh(1);
+
+		// Several notes with the same pitch cannot start at the same position, only keep the longest one (like Reaper does)
+		for (int id = noteCount - 1; id >= 0; id--)
+		{
+			if (!IsCoveredByOtherNote(notes, id))
+				continue;
+			MIDI_DeleteNote(take, id);
+			notes.erase(notes.begin() + id);
+		}
+
+		// Do not sort after each change, otherwise the indices of the notes might change while iterating
+		constexpr bool noSort{ true };
+		for (int id = 0; id < static_cast<int>(notes.size()); id++)
+			MIDI_SetNote(take, id, nullptr, nullptr, &notes[id].start, &notes[id].end, nullptr, nullptr, nullptr, &noSort);
+		MIDI_Sort(take);
+
+		UpdateItemInProject(item);
+		Undo_OnStateChange_Item(project, "Quantize notes", item);
+		PreventUIRefresh(-1);
 	};
+
+
+	/**
+	 * Get the position of the grid line which is closest to the given position. The grid starts again with
+	 * each measure except if it is longer than a measure.
+	 *
+	 * @param position The position in quarter notes
+	 * @param measureStart The start of the measure which contains the position in quarter notes
+	 * @param measureEnd The end of the measure which contains the position in quarter notes
+	 * @param grid The distance of the grid lines in quarter notes
+	 * @param swing The swing amount [-1..1], moves each 2nd grid line by up to half of the grid distance
+	 * @return The position of the grid line in quarter notes
+	 */
+	static double GetClosestGridPosition(double position, double measureStart, double measureEnd, double grid, double swing) noexcept
+	{
+		if (grid <= 0)
+			return position;
+
+		const bool isInMeasure = grid <= measureEnd - measureStart + 0.000001;
+		const double origin = isInMeasure ? measureStart : 0;
+		const long long index = static_cast<long long>(std::floor((position - origin) / grid));
+
+		double result = position;
+		double distance{ -1 };
+		// A grid line which is moved by swing might be on the other side of the position
+		for (long long i = index - 1; i <= index + 2; i++)
+		{
+			double line = origin + static_cast<double>(i) * grid;
+			if (i % 2 != 0)
+				line += swing * 0.5 * grid;
+			if (isInMeasure)
+				line = (std::min)((std::max)(line, measureStart), measureEnd);
+			const double lineDistance = std::fabs(line - position);
+			if (distance < 0 || lineDistance < distance)
+			{
+				distance = lineDistance;
+				result = line;
+			}
+		}
+		return result;
+	}
 
 	void Process(std::deque<std::string>& path) noexcept override {};
 	void Process(std::deque<std::string>& path, const std::string& value) noexcept  override {};
 	void Process(std::deque<std::string>& path, const std::vector<std::string>& values) noexcept override {};
+
+private:
+	/** The new position of a note in ticks. */
+	struct QuantizedNote
+	{
+		double start;
+		double end;
+		int channel;
+		int pitch;
+	};
+
+
+	/**
+	 * Test if there is another note with the same channel, pitch and start which is at least as long.
+	 *
+	 * @param notes All notes
+	 * @param index The index of the note to test
+	 * @return True if there is such a note
+	 */
+	static bool IsCoveredByOtherNote(const std::vector<QuantizedNote>& notes, int index) noexcept
+	{
+		const QuantizedNote& note = notes[index];
+		for (int i = 0; i < static_cast<int>(notes.size()); i++)
+		{
+			const QuantizedNote& other = notes[i];
+			if (i != index && other.channel == note.channel && other.pitch == note.pitch && std::fabs(other.start - note.start) < 0.5 && other.end >= note.end)
+				return true;
+		}
+		return false;
+	}
+
+
+	/**
+	 * Get the grid to use for quantization. This is the grid of the MIDI editor if there is an active one
+	 * otherwise the grid of the arranger.
+	 *
+	 * @param project The Reaper project
+	 * @param grid Returns the distance of the grid lines in quarter notes
+	 * @param swing Returns the swing amount, 0 if off
+	 * @param isMeasureGrid Returns true if there is only a grid line at the start of each measure
+	 */
+	static void GetGrid(ReaProject* project, double& grid, double& swing, bool& isMeasureGrid) noexcept
+	{
+		HWND midiEditor = MIDIEditor_GetActive();
+		if (midiEditor != nullptr && MIDIEditor_GetMode(midiEditor) != -1)
+		{
+			MediaItem_Take* editorTake = MIDIEditor_GetTake(midiEditor);
+			if (editorTake != nullptr)
+			{
+				grid = MIDI_GetGrid(editorTake, &swing, nullptr);
+				if (grid > 0)
+					return;
+			}
+		}
+
+		double division{ 0 };
+		int swingMode{ 0 };
+		double swingAmount{ 0 };
+		GetSetProjectGrid(project, false, &division, &swingMode, &swingAmount);
+		// The division is relative to a whole note
+		grid = division * 4.0;
+		swing = swingMode == 1 ? swingAmount : 0;
+		isMeasureGrid = swingMode == 3;
+	}
 };
 
 class MetronomeVolumeProcessor : public OscProcessor
