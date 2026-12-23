@@ -34,8 +34,8 @@ jobs:
     name: ${{ matrix.os }}
 
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-java@v4
+    - uses: actions/checkout@v7
+    - uses: actions/setup-java@v5
       with:
         distribution: 'temurin'
         java-version: 23
@@ -47,7 +47,7 @@ jobs:
       run: cmake --build ${{github.workspace}}/build --verbose --config ${{env.BUILD_TYPE}}
 
     - name: Publish result
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: DrivenByMoss4Reaper-Libraries-${{ matrix.os }}
         path: ${{ github.workspace }}/build/${{ matrix.arch }}/Release/${{ matrix.artifact_name }}
@@ -57,7 +57,7 @@ jobs:
     needs: build
     steps:
     - name: Merge Artifacts
-      uses: actions/upload-artifact/merge@v4
+      uses: actions/upload-artifact/merge@v7
       with:
         name: DrivenByMoss4Reaper-Libraries
         pattern: DrivenByMoss4Reaper-Libraries-*
